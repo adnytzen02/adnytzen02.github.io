@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>侘寂水草裸缸 Nature Aquascape v3.0 — ADA 微距攝影賞蝦缸</title>
+  <link rel="stylesheet" href="./css/ada.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+</head>
+<body data-light="solar">
+  <!-- 建築感清水模／胡桃木書桌與窗外百葉自然光影背景 -->
+  <canvas id="studioBackdropCanvas" aria-hidden="true"></canvas>
+
+  <main class="studio-stage" id="studioStage">
+    <div class="rimless-viewport" id="tankFrame">
+      <!-- 全 3D 無邊框超白玻璃裸缸主畫布 -->
+      <canvas id="ada3DCanvas" aria-label="ADA 自然水草裸缸 3D 畫布"></canvas>
+      <!-- 微距對焦框與佈置輔助層 -->
+      <canvas id="hudOverlayCanvas" aria-hidden="true"></canvas>
+
+      <!-- 頂部極簡無邊框精品攝影資訊列（滑鼠靜置自動淡出） -->
+      <header class="hud-top auto-fade-ui">
+        <div class="editorial-brand">
+          <span class="brand-en" id="brandEnText">NATURE AQUARIUM · VALLEY FOREST</span>
+          <span class="brand-zh" id="brandZhText">深山溪谷 · 侘寂水草裸缸</span>
+          <span class="lens-spec" id="lensSpecText">90mm f/2.8 MACRO · 60P</span>
+        </div>
+
+        <div class="editorial-stats">
+          <div class="stat-unit">
+            <span class="stat-k">SHRIMPS</span>
+            <strong id="shrimpCount">10</strong><small id="shrimpMax">/32</small>
+          </div>
+          <div class="stat-unit">
+            <span class="stat-k">LAYOUT</span>
+            <strong id="decorCount">6</strong><small id="decorMax">/22</small>
+          </div>
+          <div class="stat-unit">
+            <span class="stat-k">VITALITY</span>
+            <strong id="avgHunger">85%</strong>
+          </div>
+        </div>
+      </header>
+
+      <!-- 微距攝影取景器對焦角標（僅在微距巡遊或滾輪放大時淡淡浮現） -->
+      <div class="macro-viewfinder" id="macroViewfinder" aria-hidden="true">
+        <span class="vf-corner tl"></span>
+        <span class="vf-corner tr"></span>
+        <span class="vf-corner bl"></span>
+        <span class="vf-corner br"></span>
+        <span class="vf-readout" id="vfReadout">AF-C · 1:1 MACRO</span>
+      </div>
+
+      <!-- 觀賞蝦極簡微距觀察卡 -->
+      <aside class="shrimp-card" id="shrimpCard" role="dialog" aria-label="觀賞蝦微距資訊">
+        <div class="shrimp-card-header">
+          <div class="shrimp-name-wrap">
+            <span class="species-dot" id="cardDot"></span>
+            <div>
+              <div class="shrimp-title-row">
+                <span class="shrimp-card-title" id="cardTitle">極火玫瑰蝦 #1</span>
+                <button type="button" class="rename-link" id="renameShrimpBtn" title="自訂名稱">命名</button>
+              </div>
+              <div class="shrimp-species-sub" id="cardSpeciesSub">Neocaridina · 豔紅表現</div>
+            </div>
+          </div>
+          <button type="button" class="card-close" id="cardCloseBtn" aria-label="關閉">&times;</button>
+        </div>
+
+        <div class="rename-row" id="renameRow">
+          <input type="text" id="renameInput" class="rename-input" maxlength="12" placeholder="輸入個體名稱…" />
+          <button type="button" class="rename-save-btn" id="saveRenameBtn">確認</button>
+        </div>
+
+        <div class="shrimp-meta" id="cardMeta">狀態：於白砂河道刷食微藻</div>
+        <div class="hunger-row">
+          <span>VITALITY / 飽食度</span>
+          <span id="cardHungerText">85%</span>
+        </div>
+        <div class="hunger-track">
+          <div class="hunger-fill" id="cardHungerBar" style="width: 85%;"></div>
+        </div>
+      </aside>
+
+      <!-- 極簡輕提示 -->
+      <div class="toast" id="toast">滑鼠靜置時介面將自動隱去，滾輪可體驗 f/2.8 淺景深微距賞蝦</div>
+
+      <!-- 造景擺設浮動面板 -->
+      <div class="floating-popover" id="decorPanel" role="toolbar" aria-label="水草造景配置">
+        <button type="button" class="pill-btn active" id="presetValleyBtn">深山溪谷</button>
+        <button type="button" class="pill-btn" id="presetIwagumiBtn">青龍山岳</button>
+        <button type="button" class="pill-btn" id="presetBlackrockBtn">黑岩山谷</button>
+        <span class="popover-sep"></span>
+        <button type="button" class="pill-btn" id="addSeiryuDecorBtn">+ 青龍石</button>
+        <button type="button" class="pill-btn" id="addMossDecorBtn">+ 莫絲</button>
+        <button type="button" class="pill-btn" id="addRicciaDecorBtn">+ 鹿角苔</button>
+        <button type="button" class="pill-btn" id="addJavaFernDecorBtn">+ 鐵皇冠</button>
+        <button type="button" class="pill-btn" id="addPlantDecorBtn">+ 針葉草</button>
+        <button type="button" class="pill-btn" id="addRedPlantDecorBtn">+ 紅宮廷</button>
+        <button type="button" class="pill-btn" id="addCaveDecorBtn">+ 樹洞</button>
+        <button type="button" class="pill-btn" id="addWoodDecorBtn">+ 流木</button>
+        <button type="button" class="pill-btn" id="addShellDecorBtn">+ 小榕石</button>
+        <span class="popover-sep"></span>
+        <button type="button" class="pill-btn" id="flipDecorBtn" disabled>翻轉</button>
+        <button type="button" class="pill-btn danger-text" id="deleteDecorBtn" disabled>移除</button>
+        <button type="button" class="pill-btn primary-pill" id="doneDecorBtn">完成</button>
+      </div>
+
+      <!-- 放入觀賞蝦面板 -->
+      <div class="floating-popover" id="shrimpPickerPanel" role="toolbar" aria-label="放入觀賞蝦">
+                <button type="button" class="pill-btn species-pick-btn" data-species="greenJade"><span class="species-dot" style="background:#1c7d2c;border:1.5px solid #9ab82a;"></span>綠翡翠米蝦</button>
+        <button type="button" class="pill-btn species-pick-btn" data-species="crystal"><span class="species-dot" style="background:#f7f9fb;border:1.5px solid #d62828;"></span>紅白水晶蝦</button>
+        <button type="button" class="pill-btn species-pick-btn" data-species="cherry"><span class="species-dot" style="background:#e5382e;"></span>極火玫瑰蝦</button>
+        <button type="button" class="pill-btn species-pick-btn" data-species="blueVelvet"><span class="species-dot" style="background:#268ce8;"></span>藍絲絨米蝦</button>
+        <button type="button" class="pill-btn species-pick-btn" data-species="golden"><span class="species-dot" style="background:#f2be30;"></span>黃金米蝦</button>
+        <button type="button" class="pill-btn species-pick-btn" data-species="amano"><span class="species-dot" style="background:#94ccc4;"></span>大和藻蝦</button>
+        <button type="button" class="pill-btn species-pick-btn" data-species="wild"><span class="species-dot" style="background:#7d8c68;"></span>原生黑殼蝦</button>
+        <button type="button" class="pill-btn species-pick-btn" data-species="tennis"><span class="species-dot" style="background:#8a4a2e;border:1.5px solid #e8d2a8;"></span>網球蝦</button>
+        <span class="popover-sep"></span>
+        <button type="button" class="pill-btn species-pick-btn" data-species="random">隨機</button>
+      </div>
+
+      <!-- 自由視角 6-DOF 操控輕提示（僅於自由視角且滑鼠活動時顯示） -->
+      <div class="freecam-hint auto-fade-ui" id="freeCamHint" aria-hidden="true">
+        <span><b>拖曳</b> 旋轉</span><span class="fc-dot">·</span>
+        <span><b>右鍵</b> 平移</span><span class="fc-dot">·</span>
+        <span><b>滾輪</b> 縮放</span><span class="fc-dot">·</span>
+        <span><b>WASD／QE</b> 移動</span><span class="fc-dot">·</span>
+        <span><b>R</b> 重置</span>
+      </div>
+
+      <!-- 攝影機視角面板（數字鍵 1–9 對應各視角，V 循環切換） -->
+      <div class="floating-popover" id="viewPanel" role="toolbar" aria-label="攝影機視角切換">
+        <button type="button" class="pill-btn view-pick-btn active" data-view="front" title="正面標準 (1)">正面</button>
+        <button type="button" class="pill-btn view-pick-btn" data-view="overhead" title="40° 俯瞰 (2)">俯瞰</button>
+        <button type="button" class="pill-btn view-pick-btn" data-view="topdown" title="水鏡鳥瞰 (3)">鳥瞰</button>
+        <button type="button" class="pill-btn view-pick-btn" data-view="cornerLeft" title="左斜立體 (4)">左斜</button>
+        <button type="button" class="pill-btn view-pick-btn" data-view="cornerRight" title="右斜光影 (5)">右斜</button>
+        <button type="button" class="pill-btn view-pick-btn" data-view="lowUp" title="水底仰望 (6)">仰望</button>
+        <button type="button" class="pill-btn view-pick-btn" data-view="sideProfile" title="側面縱深 (7)">側面</button>
+        <button type="button" class="pill-btn view-pick-btn" data-view="dishMacro" title="食盤微距 (8)">食盤</button>
+        <button type="button" class="pill-btn view-pick-btn" data-view="orbit" title="自由視角 (9)">自由</button>
+        <span class="popover-sep"></span>
+        <button type="button" class="pill-btn" id="cruiseBtn" title="微距單眼自動追拍">微距巡遊</button>
+        <button type="button" class="pill-btn" id="resetFreeCamBtn" title="重置自由視角 (R)">重置</button>
+      </div>
+
+      <!-- 檯面與環境設定面板 -->
+      <div class="floating-popover" id="settingsPanel" role="toolbar" aria-label="攝影與環境設定">
+        <button type="button" class="pill-btn active" id="lightBtn">光溫</button>
+        <button type="button" class="pill-btn active" id="surfaceBtn">檯面：胡桃木</button>
+        <button type="button" class="pill-btn active" id="flowBtn">水流：開</button>
+        <button type="button" class="pill-btn active" id="ambienceBtn">水聲：開</button>
+        <button type="button" class="pill-btn active" id="soundBtn">音效：開</button>
+        <button type="button" class="pill-btn active" id="dofBtn">散景：f/2.8</button>
+        <span class="popover-sep"></span>
+        <button type="button" class="pill-btn danger-text" id="resetBtn">重新翻缸</button>
+      </div>
+
+      <!-- 背景音樂播放清單面板（YouTube） -->
+      <div class="floating-popover music-panel" id="musicPanel" role="dialog" aria-label="背景音樂播放清單">
+        <div class="music-head">
+          <span class="popover-label">MUSIC</span>
+          <span class="music-now" id="musicNowTitle">尚未播放</span>
+          <button type="button" class="card-close music-close" id="musicCloseBtn" aria-label="關閉">&times;</button>
+        </div>
+        <div class="music-add-row">
+          <input type="url" id="musicUrlInput" class="rename-input music-url-input" placeholder="貼上 YouTube 網址，例如 https://youtu.be/…" autocomplete="off" spellcheck="false" aria-label="YouTube 網址" />
+          <button type="button" class="rename-save-btn" id="musicAddBtn">加入清單</button>
+        </div>
+        <ol class="music-list" id="musicList"></ol>
+        <div class="music-empty" id="musicEmpty">清單是空的。貼上 YouTube 影片或播放清單網址就能加入。</div>
+        <div class="music-controls">
+          <button type="button" class="pill-btn" id="musicPrevBtn" title="上一首">⏮</button>
+          <button type="button" class="pill-btn primary-pill" id="musicPlayBtn" title="播放">▶</button>
+          <button type="button" class="pill-btn" id="musicNextBtn" title="下一首">⏭</button>
+          <button type="button" class="pill-btn" id="musicModeBtn" title="切換播放模式">清單循環</button>
+          <label class="music-vol" title="音量">
+            <span aria-hidden="true">🔈</span>
+            <input type="range" id="musicVolume" min="0" max="100" step="1" value="60" aria-label="音量" />
+          </label>
+        </div>
+      </div>
+
+      <!-- YouTube 迷你播放器（播放中顯示） -->
+      <div class="music-mini-player" id="musicMiniPlayer">
+        <div id="ytPlayerHost"></div>
+        <button type="button" class="music-mini-stop" id="musicMiniStopBtn" title="停止播放並收起">停止</button>
+      </div>
+
+      <!-- 底部極簡毛玻璃浮動圓鈕群（滑鼠靜置自動淡出，靠近浮現） -->
+      <nav class="orb-dock auto-fade-ui" id="orbDock" aria-label="裸缸互動圓鈕列">
+        <button type="button" class="glass-orb" id="modeFeedBtn" data-tip="投餵">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="7" r="2"/><circle cx="8.5" cy="12.5" r="1.6"/><circle cx="15.5" cy="13" r="1.6"/>
+            <path d="M5 18c2.2 1.8 11.8 1.8 14 0"/>
+          </svg>
+        </button>
+
+        <button type="button" class="glass-orb" id="modeTapBtn" data-tip="輕觸水面">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="7.5" stroke-dasharray="2.5 3"/>
+          </svg>
+        </button>
+
+
+        <button type="button" class="glass-orb" id="modeDecorBtn" data-tip="造景">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20v-9"/><path d="M12 14c-3.5 0-6-2.5-6-6 3.5 0 6 2.5 6 6z"/><path d="M12 11c3.5 0 6-2.5 6-6-3.5 0-6 2.5-6 6z"/><path d="M7 20h10"/>
+          </svg>
+        </button>
+
+        <button type="button" class="glass-orb" id="addShrimpBtn" data-tip="放入蝦">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </button>
+
+        <span class="orb-dot-sep" aria-hidden="true"></span>
+
+        <button type="button" class="glass-orb" id="viewBtn" data-tip="視角">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>
+          </svg>
+        </button>
+
+
+
+        <button type="button" class="glass-orb" id="musicBtn" data-tip="音樂">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>
+          </svg>
+        </button>
+
+        <button type="button" class="glass-orb" id="settingsToggleBtn" data-tip="設定">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="1.8"/>
+            <line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="1.8"/>
+            <line x1="4" y1="17" x2="20" y2="17"/><circle cx="10" cy="17" r="1.8"/>
+          </svg>
+        </button>
+      </nav>
+
+      <!-- 重新翻缸確認對話框 -->
+      <div class="modal-backdrop" id="resetModal">
+        <div class="modal-box">
+          <div class="modal-title" id="resetModalTitle">重新翻缸為《深山溪谷》初始構圖？</div>
+          <div class="modal-desc" id="resetModalDesc">將清除目前構圖的自訂擺設，恢復初始大師造景配置，並重新放入 10 隻觀賞蝦。</div>
+          <div class="modal-actions">
+            <button type="button" class="modal-btn" id="cancelResetBtn">取消</button>
+            <button type="button" class="modal-btn danger" id="confirmResetBtn">確認翻缸</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="./js/config.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/physics.js"></script>
+  <script src="./js/shaders.js"></script>
+  <script src="./js/blackrock.js"></script>
+  <script src="./js/ada3d.js"></script>
+  <script src="./js/shrimp.js"></script>
+  <script src="./js/main.js"></script>
+  <script src="./js/music.js"></script>
+</body>
+</html>
