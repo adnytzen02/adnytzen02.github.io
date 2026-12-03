@@ -268,10 +268,14 @@
     // 給 main.js 看：電視牆畫面時暫停 3D 繪製與水族箱快捷鍵
     App.tvScreenOn = on;
     // 水族箱與音樂盒共用同一個 YouTube 播放器（同一個聲源）。
-    // 回到水族箱時，只要還有歌在播放或暫停中，就保留右下角的小播放器：
-    // 播放器被 display:none 藏起來的話，之後在水族箱按播放可能無法繼續（YouTube 要求播放器可見）
+    // 回到水族箱時，只要還有歌在播放或暫停中，就保留播放器（CSS 會把它移到畫面外隱藏，
+    // 不用 display:none，避免之後在水族箱按播放時無法繼續）
     if (on || isPlaying || hasSession()) miniPlayer.classList.add('visible');
     else miniPlayer.classList.remove('visible');
+    // 水族箱畫面看不到影片：讓鍵盤與螢幕閱讀器也跳過它（inert 不影響播放）
+    miniPlayer.inert = !on;
+    if (on) miniPlayer.removeAttribute('aria-hidden');
+    else miniPlayer.setAttribute('aria-hidden', 'true');
     // 回到水族箱時清掉窄螢幕捲動時加上的位移
     if (!on) {
       miniPlayer.style.transform = '';

@@ -927,6 +927,19 @@ body[data-light="moon"] .hud-top {
   display: block;
 }
 
+/* 水族箱畫面：影片只在音樂盒（電視牆）畫面顯示。
+   這裡不能用 display: none（播放器可能被停掉），改成移到畫面外、完全透明，
+   讓播放器照常運作、聲音繼續；切回音樂盒時同一個播放器直接出現，不會重新載入。 */
+body:not(.tv-on) .music-mini-player.visible {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  right: auto;
+  bottom: auto;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .music-mini-player iframe,
 .music-mini-player #ytPlayerHost {
   width: 100%;
