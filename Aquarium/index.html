@@ -193,15 +193,21 @@
             </div>
             <p class="mb-hint">可貼單支影片或整個播放清單的網址。</p>
           </section>
-          <section class="mb-card mb-set" aria-label="畫面設定">
-            <h2 class="mb-title">畫面設定</h2>
-            <div class="music-tv-row" id="musicTvRow">
-              <label class="music-frost" title="影片霧化程度（滑鼠移到影片上會暫時變清楚）">
-                <span>霧化</span>
-                <input type="range" id="musicFrost" min="0" max="100" step="5" value="60" aria-label="影片霧化程度" />
-              </label>
+          <section class="mb-card mb-set" aria-label="設定">
+            <h2 class="mb-title">設定</h2>
+            <div class="mb-io" role="group" aria-labelledby="musicIoLabel">
+              <h3 class="mb-io-label" id="musicIoLabel">歌單備份</h3>
+              <div class="mb-io-btns">
+                <button type="button" class="pill-btn" id="musicExportBtn" title="把目前的歌單存成 JSON 檔">⇩ 匯出歌單</button>
+                <button type="button" class="pill-btn" id="musicImportBtn" title="從 JSON 或文字檔加入歌曲">⇧ 匯入歌單</button>
+                <input type="file" id="musicImportFile" accept=".json,.txt,application/json,text/plain" hidden />
+              </div>
+              <p class="mb-hint">匯出成 JSON 檔備份或帶到其他電腦。匯入的歌會加在目前清單後面，重複的自動略過；也能匯入每行一個 YouTube 網址的文字檔。</p>
             </div>
-            <p class="mb-hint">霧化讓影片像在背景播放；滑鼠移到影片上會暫時變清楚。</p>
+            <div class="mb-tip" role="note" aria-labelledby="musicTipLabel">
+              <h3 class="mb-io-label" id="musicTipLabel">瀏覽器建議</h3>
+              <p class="mb-tip-text"><span aria-hidden="true">✦</span> 推薦使用 <a href="https://brave.com/" target="_blank" rel="noopener noreferrer">Brave 瀏覽器</a>開啟此網頁。</p>
+            </div>
           </section>
         </div>
         <section class="mb-card mb-songs" aria-label="歌曲">
@@ -231,7 +237,6 @@
       <!-- 電視牆畫面時，這個播放器本身就是牆上的大電視（不可搬移節點，否則影片會重新載入） -->
       <div class="music-mini-player" id="musicMiniPlayer">
         <div id="ytPlayerHost"></div>
-        <div class="tv-frost" aria-hidden="true"></div>
         <div class="tv-idle" id="tvIdle">電視牆待機中・按播放開始</div>
         <button type="button" class="music-mini-stop" id="musicMiniStopBtn" title="停止播放並收起">停止</button>
       </div>

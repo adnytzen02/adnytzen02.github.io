@@ -994,7 +994,6 @@ body[data-light="moon"] .hud-top {
 
 /* 水族箱畫面：音樂盒專用的元素一律隱藏，外層用 display: contents 維持原本的小面板排版 */
 .tv-idle,
-.tv-frost,
 .mb-topbar,
 .mb-title,
 .mb-hint,
@@ -1009,23 +1008,10 @@ body[data-light="moon"] .hud-top {
   display: contents;
 }
 
-.music-tv-row {
+/* 歌單備份只在電視牆（音樂盒）畫面出現 */
+.mb-io,
+.mb-tip {
   display: none;
-  align-items: center;
-  gap: 8px;
-}
-
-.music-frost {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-}
-
-.music-frost input[type="range"] {
-  width: 140px;
-  accent-color: var(--ada-emerald);
-  cursor: pointer;
 }
 
 /* 切到電視牆：水族箱與它的介面全部隱藏（3D 也暫停繪製，見 main.js） */
@@ -1548,21 +1534,56 @@ body.tv-on .mb-back {
   color: var(--rl-gold-text) !important;
 }
 
-body.tv-on .music-tv-row {
+/* 設定卡片：歌單備份 */
+body.tv-on .mb-io {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-body.tv-on .music-frost {
-  width: 100%;
-  gap: 12px;
-  font-size: 14px;
-  font-weight: 700;
+body.tv-on .mb-io-label {
+  margin: 0;
+  font: 700 14px/1.4 var(--rl-font-sans);
   color: var(--rl-ink-2);
 }
 
-body.tv-on .music-frost input[type="range"],
-body.tv-on .music-vol input[type="range"] {
-  flex: 1;
+body.tv-on .mb-io-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+body.tv-on .mb-io-btns .pill-btn {
+  flex: 1 1 110px;
+}
+
+/* 設定卡片最下方：瀏覽器建議（金色提示框，同設計檔的 tip） */
+body.tv-on .mb-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px dashed var(--rl-line);
+}
+
+body.tv-on .mb-tip-text {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--rl-gold-soft);
+  color: var(--rl-gold-text);
+  font: 700 13.5px/1.6 var(--rl-font-sans);
+}
+
+body.tv-on .mb-tip-text a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+body.tv-on .mb-tip-text a:hover {
+  text-decoration-thickness: 2px;
 }
 
 /* ---------- 歌曲清單：細線分隔的列，正在播放的一列淡金底 ---------- */
@@ -1724,25 +1745,6 @@ body.tv-on .music-mini-player #ytPlayerHost,
 body.tv-on .music-mini-player iframe {
   border-radius: var(--tv-inner-radius);
   overflow: hidden;
-}
-
-/* 霧化：毛玻璃模糊＋淡淡的螢幕反光；滑鼠移到影片上暫時變清楚，方便操作 */
-body.tv-on .tv-frost {
-  display: block;
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: var(--tv-inner-radius);
-  background:
-    linear-gradient(125deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 38%, rgba(255, 255, 255, 0) 60%, rgba(255, 255, 255, 0.07) 100%),
-    rgba(244, 247, 249, calc(var(--tv-frost, 0.6) * 0.16));
-  -webkit-backdrop-filter: blur(calc(var(--tv-frost, 0.6) * 16px)) saturate(1.08);
-  backdrop-filter: blur(calc(var(--tv-frost, 0.6) * 16px)) saturate(1.08);
-  transition: opacity 0.35s ease;
-}
-
-body.tv-on .music-mini-player:hover .tv-frost {
-  opacity: 0.15;
 }
 
 /* 待機畫面：設計檔的深色面板（午夜藍漸層＋金色標題） */

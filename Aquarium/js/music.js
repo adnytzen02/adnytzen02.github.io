@@ -29,12 +29,14 @@
   const miniStopBtn = $('musicMiniStopBtn');
   const orbBtn = $('musicBtn');
   const tvBtn = $('musicTvBtn');
-  const frostInput = $('musicFrost');
   const tvIdle = $('tvIdle');
   const tvBackBtn = $('tvBackBtn');
   const playAllBtn = $('musicPlayAllBtn');
   const filterInput = $('musicFilter');
   const countEl = $('musicCount');
+  const exportBtn = $('musicExportBtn');
+  const importBtn = $('musicImportBtn');
+  const importFile = $('musicImportFile');
   const TV_MODES = ['off', 'on'];
   const TV_LABEL = { off: '切到電視牆', on: '回到水族箱' };
 
@@ -61,8 +63,7 @@
     mode: 'loopAll',
     volume: 60,
     index: -1,
-    tv: 'off',     // 目前畫面：off = 水族箱、on = 電視牆
-    frost: 0.6     // 電視霧化程度 0–1
+    tv: 'off'      // 目前畫面：off = 水族箱、on = 電視牆
   };
 
   let player = null;
@@ -99,7 +100,6 @@
       // 舊版存的是 left / right（電視與水族箱並排），一律視為電視牆畫面
       if (p.tv === 'left' || p.tv === 'right') store.tv = 'on';
       else if (TV_MODES.includes(p.tv)) store.tv = p.tv;
-      if (typeof p.frost === 'number') store.frost = Math.max(0, Math.min(1, p.frost));
     } catch (_) {}
   }
 
@@ -216,6 +216,7 @@
     playBtn.disabled = !hasItems;
     nextBtn.disabled = !hasItems;
     if (playAllBtn) playAllBtn.disabled = !hasItems;
+    if (exportBtn) exportBtn.disabled = !hasItems;
     if (countEl) countEl.textContent = hasItems ? `${store.items.length} 首` : '';
     applyFilter();
     orbBtn.classList.toggle('playing', isPlaying);
@@ -255,15 +256,22 @@
   const REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let tvBusyUntil = 0; // 轉場進行中忽略再次切換
 
+  // 播放器已建立、有選中的歌、且不是使用者按了停止 → 這首歌還「在場」（播放或暫停中）
+  function hasSession() {
+    return !!player && store.index >= 0 && !stoppedByUser;
+  }
+
   // 套用目前畫面：水族箱與電視牆是兩個獨立畫面，不會同時出現
   function applyTv() {
     const on = store.tv === 'on';
     document.body.classList.toggle('tv-on', on);
     // 給 main.js 看：電視牆畫面時暫停 3D 繪製與水族箱快捷鍵
     App.tvScreenOn = on;
-    miniPlayer.style.setProperty('--tv-frost', String(store.frost));
-    if (on) miniPlayer.classList.add('visible');
-    else if (!isPlaying) miniPlayer.classList.remove('visible');
+    // 水族箱與音樂盒共用同一個 YouTube 播放器（同一個聲源）。
+    // 回到水族箱時，只要還有歌在播放或暫停中，就保留右下角的小播放器：
+    // 播放器被 display:none 藏起來的話，之後在水族箱按播放可能無法繼續（YouTube 要求播放器可見）
+    if (on || isPlaying || hasSession()) miniPlayer.classList.add('visible');
+    else miniPlayer.classList.remove('visible');
     // 回到水族箱時清掉窄螢幕捲動時加上的位移
     if (!on) {
       miniPlayer.style.transform = '';
@@ -378,6 +386,117 @@
     toast('已加入播放清單');
     // 清單原本是空的就直接開始播放
     if (store.items.length === 1 && !isPlaying && !IS_FILE) playIndex(0);
+  }
+
+  // ---------- 歌單備份：匯出／匯入 ----------
+  const EXPORT_FORMAT = 'aqua-music-box-playlist';
+  const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+  const LIST_ID_RE = /^[A-Za-z0-9_-]{10,64}$/;
+
+  // 匯出：用 Blob 產生下載連結，本機雙擊開啟（file://）也能用
+  function exportPlaylist() {
+    if (!store.items.length) {
+      toast('清單是空的，沒有可以匯出的歌');
+      return;
+    }
+    const data = {
+      format: EXPORT_FORMAT,
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      items: store.items.map((it) => ({
+        videoId: it.videoId || null,
+        listId: it.listId || null,
+        title: it.title || '',
+        author: it.author || '',
+        url: it.videoId
+          ? `https://www.youtube.com/watch?v=${it.videoId}`
+          : `https://www.youtube.com/playlist?list=${it.listId}`,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `aqua-music-box-歌單-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast(`已匯出 ${store.items.length} 首歌`);
+  }
+
+  // 把匯入檔的一筆資料整理成清單項目；網址字串也接受。格式不對就回傳 null
+  function toImportItem(raw) {
+    if (typeof raw === 'string') {
+      const p = parseYouTubeUrl(raw);
+      return p ? { videoId: p.videoId, listId: p.listId, title: '', author: '' } : null;
+    }
+    if (!raw || typeof raw !== 'object') return null;
+    let videoId = typeof raw.videoId === 'string' && VIDEO_ID_RE.test(raw.videoId) ? raw.videoId : null;
+    let listId = !videoId && typeof raw.listId === 'string' && LIST_ID_RE.test(raw.listId) ? raw.listId : null;
+    if (!videoId && !listId && typeof raw.url === 'string') {
+      const p = parseYouTubeUrl(raw.url);
+      if (p) { videoId = p.videoId; listId = p.listId; }
+    }
+    if (!videoId && !listId) return null;
+    // 標題只當純文字顯示（render 用 textContent），這裡再限制長度
+    const clean = (v) => (typeof v === 'string' ? v.trim().slice(0, 200) : '');
+    return { videoId, listId, title: clean(raw.title), author: clean(raw.author) };
+  }
+
+  // 解析檔案內容：本程式匯出的 JSON、單純的陣列，或每行一個網址的文字檔
+  function parseImportText(text) {
+    const t = text.replace(/^\uFEFF/, '').trim();
+    if (!t) return [];
+    if (t[0] === '{' || t[0] === '[') {
+      let data;
+      try { data = JSON.parse(t); } catch (e) { return null; }
+      const list = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : null);
+      return list ? list.map(toImportItem) : null;
+    }
+    return t.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map(toImportItem);
+  }
+
+  function importPlaylistFile(file) {
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      toast('檔案太大了，歌單備份檔應該不會超過 1 MB');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parseImportText(String(reader.result || ''));
+      if (!parsed) {
+        toast('讀不懂這個檔案，請選擇從這裡匯出的 JSON，或每行一個 YouTube 網址的文字檔', 4200);
+        return;
+      }
+      let added = 0;
+      let dup = 0;
+      let bad = 0;
+      let full = 0;
+      const wasEmpty = store.items.length === 0;
+      parsed.forEach((item) => {
+        if (!item) { bad++; return; }
+        const exists = store.items.some((it) =>
+          (item.videoId && it.videoId === item.videoId) || (item.listId && it.listId === item.listId));
+        if (exists) { dup++; return; }
+        if (store.items.length >= MAX_ITEMS) { full++; return; }
+        store.items.push(item);
+        added++;
+        if (!item.title) fetchTitle(item);
+      });
+      save();
+      render();
+      const notes = [];
+      if (dup) notes.push(`略過 ${dup} 首重複`);
+      if (full) notes.push(`超過上限 ${MAX_ITEMS} 首，有 ${full} 首沒加入`);
+      if (bad) notes.push(`${bad} 筆格式不對`);
+      toast((added ? `已匯入 ${added} 首` : '沒有匯入新的歌') + (notes.length ? `（${notes.join('、')}）` : ''), 4200);
+      if (wasEmpty && added && !isPlaying && !IS_FILE) playIndex(0);
+    };
+    reader.onerror = () => toast('讀取檔案失敗，請再試一次');
+    reader.readAsText(file);
   }
 
   function removeItem(i) {
@@ -693,6 +812,14 @@
 
   if (tvBtn) tvBtn.addEventListener('click', toggleTv);
   if (tvBackBtn) tvBackBtn.addEventListener('click', () => { if (store.tv === 'on') toggleTv(); });
+  if (exportBtn) exportBtn.addEventListener('click', exportPlaylist);
+  if (importBtn && importFile) {
+    importBtn.addEventListener('click', () => importFile.click());
+    importFile.addEventListener('change', () => {
+      importPlaylistFile(importFile.files && importFile.files[0]);
+      importFile.value = ''; // 同一個檔案可以再選一次
+    });
+  }
   if (playAllBtn) playAllBtn.addEventListener('click', () => { if (store.items.length) playIndex(0); });
   if (filterInput) {
     filterInput.addEventListener('input', applyFilter);
@@ -712,14 +839,6 @@
   };
   window.addEventListener('keydown', escToTank);
   panel.addEventListener('keydown', escToTank);
-  if (frostInput) {
-    frostInput.value = String(Math.round(store.frost * 100));
-    frostInput.addEventListener('input', () => {
-      store.frost = Number(frostInput.value) / 100;
-      miniPlayer.style.setProperty('--tv-frost', String(store.frost));
-    });
-    frostInput.addEventListener('change', save);
-  }
   miniStopBtn.addEventListener('click', stop);
 
   // 面板內的滾輪與按鍵不要傳到水族箱（避免縮放鏡頭或觸發 WASD 飛行）
@@ -735,7 +854,6 @@
 
   load();
   volInput.value = String(store.volume);
-  if (frostInput) frostInput.value = String(Math.round(store.frost * 100));
   // 開頁時直接套用上次的畫面（電視牆或水族箱）
   applyTv();
   render();
