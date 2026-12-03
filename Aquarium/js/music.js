@@ -829,12 +829,12 @@
     const dark = currentScheme() === 'dark';
     document.body.classList.toggle('mb-dark', dark);
     if (!schemeBtn) return;
-    // 按鈕顯示「按下去會變成什麼」；aria-pressed 表示目前是不是深色
-    schemeBtn.setAttribute('aria-pressed', dark ? 'true' : 'false');
-    schemeBtn.title = dark ? '切換成淺色' : '切換成深色';
-    schemeBtn.setAttribute('aria-label', dark ? '切換成淺色' : '切換成深色');
-    schemeBtn.querySelector('.mb-scheme-icon').textContent = dark ? '☀' : '☾';
-    schemeBtn.querySelector('.mb-scheme-label').textContent = dark ? '淺色' : '深色';
+    // 按鈕顯示「目前是哪一種」：淺色 ☀、深色 ☾；說明文字再補上按下去會變成什麼
+    const hint = dark ? '目前深色，按一下切換成淺色' : '目前淺色，按一下切換成深色';
+    schemeBtn.title = hint;
+    schemeBtn.setAttribute('aria-label', hint);
+    schemeBtn.querySelector('.mb-scheme-icon').textContent = dark ? '☾' : '☀';
+    schemeBtn.querySelector('.mb-scheme-label').textContent = dark ? '深色' : '淺色';
   }
   if (schemeBtn) {
     schemeBtn.addEventListener('click', () => {
