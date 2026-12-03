@@ -1333,7 +1333,9 @@
     const prevHeight = Math.max(1, state.height);
     const prevHz = Math.max(1, state.halfDepth || 220);
 
-    const rect = tankFrame.getBoundingClientRect();
+    // 3D 畫面區；舊版 HTML 沒有這層時退回整個框
+    const viewportEl = document.getElementById('tankViewport') || tankFrame;
+    const rect = viewportEl.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     state.width = Math.max(320, rect.width);
     state.height = Math.max(260, rect.height);
@@ -1460,13 +1462,19 @@
     // 視覺介面與攝影機平滑追焦使用顯示器原生幀率區間，提供絲滑 6-DOF 手感
     const visualDt = Math.min(0.05, rawFrameDt);
     stepAutoFadeUI(visualDt);
-    processFreeFlyKeyboard(visualDt);
-    Ada3DEngine.updateCamera(visualDt);
+    // 電視牆是獨立畫面：水族箱看不到時跳過 3D 繪製（蝦子的模擬照常進行）
+    const tvScreen = App.tvScreenOn === true;
+    if (!tvScreen) {
+      processFreeFlyKeyboard(visualDt);
+      Ada3DEngine.updateCamera(visualDt);
+    }
 
     renderStudioBackdrop();
-    Ada3DEngine.syncAndRender(renderAlpha);
-    renderHudOverlay(visualDt);
-    updateHUD();
+    if (!tvScreen) {
+      Ada3DEngine.syncAndRender(renderAlpha);
+      renderHudOverlay(visualDt);
+      updateHUD();
+    }
 
     if (state.time - state.lastSaveTime > 5) {
       saveState();
@@ -1538,6 +1546,8 @@
     if (resetModal.classList.contains('open')) return;
     const tgt = evt.target;
     if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
+    // 電視牆畫面沒有水族箱：飛行鍵與快捷鍵都不作用（Esc 由 music.js 處理返回）
+    if (App.tvScreenOn === true) return;
 
     if (FLY_KEY_CODES.has(evt.code) && !evt.ctrlKey && !evt.altKey && !evt.metaKey) {
       if (evt.code === 'Space' || evt.code.startsWith('Arrow')) evt.preventDefault();
@@ -1559,7 +1569,7 @@
   });
 
   tankFrame.addEventListener('pointermove', (evt) => {
-    const rect = tankFrame.getBoundingClientRect();
+    const rect = (document.getElementById('tankViewport') || tankFrame).getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const nx = ((evt.clientX - rect.left) / rect.width) * 2 - 1;
     const ny = ((evt.clientY - rect.top) / rect.height) * 2 - 1;

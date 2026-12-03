@@ -14,10 +14,17 @@
 
   <main class="studio-stage" id="studioStage">
     <div class="rimless-viewport" id="tankFrame">
-      <!-- 全 3D 無邊框超白玻璃裸缸主畫布 -->
-      <canvas id="ada3DCanvas" aria-label="ADA 自然水草裸缸 3D 畫布"></canvas>
-      <!-- 微距對焦框與佈置輔助層 -->
-      <canvas id="hudOverlayCanvas" aria-hidden="true"></canvas>
+      <!-- 3D 水族箱畫面區（切到電視牆畫面時整個隱藏） -->
+      <div class="tank-viewport" id="tankViewport">
+        <!-- 全 3D 無邊框超白玻璃裸缸主畫布 -->
+        <canvas id="ada3DCanvas" aria-label="ADA 自然水草裸缸 3D 畫布"></canvas>
+        <!-- 微距對焦框與佈置輔助層 -->
+        <canvas id="hudOverlayCanvas" aria-hidden="true"></canvas>
+      </div>
+
+
+      <!-- 電視牆切換時的放大隧道轉場 -->
+      <div class="tunnel-fx" id="tunnelFx" aria-hidden="true"><div class="tunnel-rings"></div></div>
 
       <!-- 頂部極簡無邊框精品攝影資訊列（滑鼠靜置自動淡出） -->
       <header class="hud-top auto-fade-ui">
@@ -158,24 +165,61 @@
         <button type="button" class="pill-btn danger-text" id="resetBtn">重新翻缸</button>
       </div>
 
-      <!-- 背景音樂播放清單面板（YouTube） -->
+      <!-- 背景音樂播放清單面板（YouTube）
+           水族箱畫面：底部彈出的小面板；電視牆畫面：整個面板展開成全螢幕的音樂盒
+           （mb-* 外層在水族箱畫面是 display: contents，不影響原本排版） -->
       <div class="floating-popover music-panel" id="musicPanel" role="dialog" aria-label="背景音樂播放清單">
+        <header class="mb-topbar">
+          <span class="mb-brand">
+            <span class="mb-brand-mark" aria-hidden="true">♪</span>
+            <span class="mb-brand-text">
+              <span class="mb-brand-name">Aqua Music Box</span>
+              <span class="mb-brand-sub">AQUARIUM · MUSIC RELIC</span>
+            </span>
+          </span>
+          <button type="button" class="pill-btn mb-back" id="tvBackBtn" title="回到水族箱（Esc）">← 回到水族箱</button>
+        </header>
         <div class="music-head">
           <span class="popover-label">MUSIC</span>
           <span class="music-now" id="musicNowTitle">尚未播放</span>
           <button type="button" class="card-close music-close" id="musicCloseBtn" aria-label="關閉">&times;</button>
         </div>
-        <div class="music-add-row">
-          <input type="url" id="musicUrlInput" class="rename-input music-url-input" placeholder="貼上 YouTube 網址，例如 https://youtu.be/…" autocomplete="off" spellcheck="false" aria-label="YouTube 網址" />
-          <button type="button" class="rename-save-btn" id="musicAddBtn">加入清單</button>
+        <div class="mb-left">
+          <section class="mb-card mb-add" id="musicAddCard" aria-label="加入歌曲">
+            <h2 class="mb-title">加入歌曲</h2>
+            <div class="music-add-row">
+              <input type="url" id="musicUrlInput" class="rename-input music-url-input" placeholder="貼上 YouTube 網址，例如 https://youtu.be/…" autocomplete="off" spellcheck="false" aria-label="YouTube 網址" />
+              <button type="button" class="rename-save-btn" id="musicAddBtn">加入清單</button>
+            </div>
+            <p class="mb-hint">可貼單支影片或整個播放清單的網址。</p>
+          </section>
+          <section class="mb-card mb-set" aria-label="畫面設定">
+            <h2 class="mb-title">畫面設定</h2>
+            <div class="music-tv-row" id="musicTvRow">
+              <label class="music-frost" title="影片霧化程度（滑鼠移到影片上會暫時變清楚）">
+                <span>霧化</span>
+                <input type="range" id="musicFrost" min="0" max="100" step="5" value="60" aria-label="影片霧化程度" />
+              </label>
+            </div>
+            <p class="mb-hint">霧化讓影片像在背景播放；滑鼠移到影片上會暫時變清楚。</p>
+          </section>
         </div>
-        <ol class="music-list" id="musicList"></ol>
-        <div class="music-empty" id="musicEmpty">清單是空的。貼上 YouTube 影片或播放清單網址就能加入。</div>
+        <section class="mb-card mb-songs" aria-label="歌曲">
+          <div class="mb-songs-head">
+            <h2 class="mb-title mb-title-lg">歌曲 <small class="mb-count" id="musicCount"></small></h2>
+            <button type="button" class="pill-btn mb-play-all" id="musicPlayAllBtn" title="從第一首開始播放">▶ 播放</button>
+          </div>
+          <input type="search" id="musicFilter" class="rename-input mb-filter" placeholder="在清單裡找歌" autocomplete="off" aria-label="在清單裡找歌" />
+          <ol class="music-list" id="musicList"></ol>
+          <div class="music-empty" id="musicEmpty">清單是空的。貼上 YouTube 影片或播放清單網址就能加入。</div>
+        </section>
+        <div class="mb-center-card" aria-hidden="true"></div>
         <div class="music-controls">
-          <button type="button" class="pill-btn" id="musicPrevBtn" title="上一首">⏮</button>
-          <button type="button" class="pill-btn primary-pill" id="musicPlayBtn" title="播放">▶</button>
-          <button type="button" class="pill-btn" id="musicNextBtn" title="下一首">⏭</button>
+          <button type="button" class="pill-btn" id="musicPrevBtn" title="上一首" aria-label="上一首">⏮</button>
+          <button type="button" class="pill-btn primary-pill" id="musicPlayBtn" title="播放" aria-label="播放">▶</button>
+          <button type="button" class="pill-btn" id="musicNextBtn" title="下一首" aria-label="下一首">⏭</button>
           <button type="button" class="pill-btn" id="musicModeBtn" title="切換播放模式">清單循環</button>
+          <button type="button" class="pill-btn" id="musicTvBtn" title="切換到全螢幕音樂盒畫面">切到電視牆</button>
           <label class="music-vol" title="音量">
             <span aria-hidden="true">🔈</span>
             <input type="range" id="musicVolume" min="0" max="100" step="1" value="60" aria-label="音量" />
@@ -184,8 +228,11 @@
       </div>
 
       <!-- YouTube 迷你播放器（播放中顯示） -->
+      <!-- 電視牆畫面時，這個播放器本身就是牆上的大電視（不可搬移節點，否則影片會重新載入） -->
       <div class="music-mini-player" id="musicMiniPlayer">
         <div id="ytPlayerHost"></div>
+        <div class="tv-frost" aria-hidden="true"></div>
+        <div class="tv-idle" id="tvIdle">電視牆待機中・按播放開始</div>
         <button type="button" class="music-mini-stop" id="musicMiniStopBtn" title="停止播放並收起">停止</button>
       </div>
 

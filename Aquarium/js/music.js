@@ -28,6 +28,15 @@
   const miniPlayer = $('musicMiniPlayer');
   const miniStopBtn = $('musicMiniStopBtn');
   const orbBtn = $('musicBtn');
+  const tvBtn = $('musicTvBtn');
+  const frostInput = $('musicFrost');
+  const tvIdle = $('tvIdle');
+  const tvBackBtn = $('tvBackBtn');
+  const playAllBtn = $('musicPlayAllBtn');
+  const filterInput = $('musicFilter');
+  const countEl = $('musicCount');
+  const TV_MODES = ['off', 'on'];
+  const TV_LABEL = { off: '切到電視牆', on: '回到水族箱' };
 
   if (!panel || !orbBtn) return;
 
@@ -39,7 +48,10 @@
     note.className = 'music-file-note';
     note.textContent = '目前是直接雙擊 index.html 開啟，YouTube 不允許在這種頁面裡播放，按播放會改在 YouTube 新分頁開啟。'
       + '放到 GitHub Pages 等網站上開啟時，就能在水族箱頁面裡直接播放。';
-    panel.insertBefore(note, panel.children[1] || null);
+    // 放在「加入歌曲」卡片裡、網址欄下方
+    const addRow = panel.querySelector('.music-add-row');
+    if (addRow && addRow.parentNode) addRow.parentNode.insertBefore(note, addRow.nextSibling);
+    else panel.insertBefore(note, panel.children[1] || null);
     volInput.disabled = true;
     volInput.title = '新分頁播放時請在 YouTube 調整音量';
   }
@@ -48,7 +60,9 @@
     items: [],
     mode: 'loopAll',
     volume: 60,
-    index: -1
+    index: -1,
+    tv: 'off',     // 目前畫面：off = 水族箱、on = 電視牆
+    frost: 0.6     // 電視霧化程度 0–1
   };
 
   let player = null;
@@ -57,6 +71,7 @@
   let pendingPlay = null;
   let isPlaying = false;
   let isOpen = false;
+  let stoppedByUser = false;
 
   function toast(msg, ms) {
     if (typeof App.showToast === 'function') App.showToast(msg, ms);
@@ -81,6 +96,10 @@
       if (MODES.includes(p.mode)) store.mode = p.mode;
       if (typeof p.volume === 'number') store.volume = Math.max(0, Math.min(100, p.volume));
       if (typeof p.index === 'number') store.index = Math.min(p.index, store.items.length - 1);
+      // 舊版存的是 left / right（電視與水族箱並排），一律視為電視牆畫面
+      if (p.tv === 'left' || p.tv === 'right') store.tv = 'on';
+      else if (TV_MODES.includes(p.tv)) store.tv = p.tv;
+      if (typeof p.frost === 'number') store.frost = Math.max(0, Math.min(1, p.frost));
     } catch (_) {}
   }
 
@@ -196,7 +215,139 @@
     prevBtn.disabled = !hasItems;
     playBtn.disabled = !hasItems;
     nextBtn.disabled = !hasItems;
+    if (playAllBtn) playAllBtn.disabled = !hasItems;
+    if (countEl) countEl.textContent = hasItems ? `${store.items.length} 首` : '';
+    applyFilter();
     orbBtn.classList.toggle('playing', isPlaying);
+    syncTvScreen();
+  }
+
+  // 「在清單裡找歌」：只隱藏不符合的項目，不改動清單本身
+  function applyFilter() {
+    if (!filterInput) return;
+    const q = filterInput.value.trim().toLowerCase();
+    const lis = listEl.children;
+    for (let i = 0; i < lis.length; i++) {
+      const item = store.items[i];
+      lis[i].hidden = !!q && !(item && itemLabel(item).toLowerCase().includes(q));
+    }
+  }
+
+  // ---------- 電視牆 ----------
+  function syncTvScreen() {
+    if (tvBtn) {
+      tvBtn.textContent = TV_LABEL[store.tv];
+      tvBtn.classList.toggle('active', store.tv !== 'off');
+    }
+    if (!tvIdle) return;
+    if (IS_FILE) {
+      tvIdle.textContent = '本機雙擊開啟時，YouTube 不允許在電視牆裡播放（會改開新分頁）。放到 GitHub Pages 等網站上就能在這台電視播放。';
+      tvIdle.classList.remove('hidden');
+    } else {
+      const cur = store.items[store.index];
+      tvIdle.textContent = cur ? `電視牆待機中・按播放開始「${itemLabel(cur)}」` : '電視牆待機中・先在播放清單加入 YouTube 網址';
+      tvIdle.classList.toggle('hidden', isPlaying || (player && playerReady && store.index >= 0 && !stoppedByUser));
+    }
+  }
+
+  const tankViewport = $('tankViewport');
+  const tunnelFx = $('tunnelFx');
+  const REDUCED_MOTION = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let tvBusyUntil = 0; // 轉場進行中忽略再次切換
+
+  // 套用目前畫面：水族箱與電視牆是兩個獨立畫面，不會同時出現
+  function applyTv() {
+    const on = store.tv === 'on';
+    document.body.classList.toggle('tv-on', on);
+    // 給 main.js 看：電視牆畫面時暫停 3D 繪製與水族箱快捷鍵
+    App.tvScreenOn = on;
+    miniPlayer.style.setProperty('--tv-frost', String(store.frost));
+    if (on) miniPlayer.classList.add('visible');
+    else if (!isPlaying) miniPlayer.classList.remove('visible');
+    // 回到水族箱時清掉窄螢幕捲動時加上的位移
+    if (!on) {
+      miniPlayer.style.transform = '';
+      panel.scrollTop = 0;
+    }
+    syncTvScreen();
+  }
+
+  // ---------- 放大隧道轉場 ----------
+  //   進入電視牆：水族箱放大、模糊、淡出（衝進隧道），光環由中心湧出；中途換版面，電視與水族箱由小放大浮現
+  //   返回水族箱：完全相反——電視縮小淡出、光環收回中心，水族箱由放大狀態縮回原尺寸
+  function tunnelTransition(entering, swap) {
+    const rings = tunnelFx && tunnelFx.firstElementChild;
+    if (REDUCED_MOTION || !tunnelFx || !rings || !tankViewport || typeof tunnelFx.animate !== 'function') {
+      swap();
+      return;
+    }
+    const T_OUT = 520;
+    const T_IN = 640;
+    const ZOOM_IN = 'cubic-bezier(0.55, 0, 0.85, 0.35)';
+    const EASE_OUT = 'cubic-bezier(0.16, 0.8, 0.24, 1)';
+    const baseOf = (el) => (el.style.transform && el.style.transform !== 'none' ? el.style.transform + ' ' : '');
+    const big = { transform: 'scale(2.4)', filter: 'blur(10px)', opacity: 0 };
+    const small = { transform: 'scale(0.55)', filter: 'blur(8px)', opacity: 0 };
+    const rest = { transform: 'scale(1)', filter: 'blur(0px)', opacity: 1 };
+    const withBase = (el, k) => ({ transform: baseOf(el) + k.transform, filter: k.filter, opacity: k.opacity });
+
+    const tvParts = [miniPlayer, panel];
+    // 以畫面中心為縮放原點：音樂盒與影片各自是獨立元素，這樣縮放時才會像同一個畫面
+    const centerOrigin = (el) => {
+      const r = el.getBoundingClientRect();
+      el.style.transformOrigin = `${Math.round(window.innerWidth / 2 - r.left)}px ${Math.round(window.innerHeight / 2 - r.top)}px`;
+    };
+    const outgoing = entering ? [tankViewport] : tvParts;
+    const outTo = entering ? big : small;
+
+    tunnelFx.getAnimations().forEach((a) => a.cancel());
+    rings.getAnimations().forEach((a) => a.cancel());
+    tunnelFx.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T_OUT, easing: 'ease-in', fill: 'forwards' });
+    rings.animate(
+      entering
+        ? [{ transform: 'scale(0.15)' }, { transform: 'scale(1.4)' }]
+        : [{ transform: 'scale(4)' }, { transform: 'scale(1.4)' }],
+      { duration: T_OUT, easing: ZOOM_IN, fill: 'forwards' }
+    );
+    outgoing.forEach((el) => {
+      centerOrigin(el);
+      el.animate([withBase(el, rest), withBase(el, outTo)], { duration: T_OUT, easing: ZOOM_IN, fill: 'forwards' });
+    });
+
+    setTimeout(() => {
+      // 先結束縮放動畫再換版面：main.js 以 getBoundingClientRect 量水族箱尺寸，殘留的縮放會讓尺寸量錯。
+      // 結束前先設為透明，避免隧道中途閃出原尺寸畫面
+      const touched = [tankViewport].concat(tvParts);
+      outgoing.forEach((el) => {
+        el.style.opacity = '0';
+        el.getAnimations().forEach((a) => a.cancel());
+      });
+      swap();
+      const incoming = entering ? tvParts : [tankViewport];
+      const inFrom = entering ? small : big;
+      // 收尾保險：分頁在背景時動畫可能暫停，時間到一定清掉隧道與透明度
+      const cleanup = () => {
+        tunnelFx.getAnimations().forEach((a) => a.cancel());
+        rings.getAnimations().forEach((a) => a.cancel());
+        touched.forEach((el) => { el.style.opacity = ''; el.style.transformOrigin = ''; });
+      };
+      setTimeout(cleanup, T_IN + 250);
+      {
+        incoming.forEach((el) => {
+          el.style.opacity = '';
+          centerOrigin(el);
+          el.animate([withBase(el, inFrom), withBase(el, rest)], { duration: T_IN, easing: EASE_OUT });
+        });
+        rings.animate(
+          entering
+            ? [{ transform: 'scale(1.4)' }, { transform: 'scale(4)' }]
+            : [{ transform: 'scale(1.4)' }, { transform: 'scale(0.15)' }],
+          { duration: T_IN, easing: EASE_OUT, fill: 'forwards' }
+        );
+        const fade = tunnelFx.animate([{ opacity: 1 }, { opacity: 0 }], { duration: T_IN, easing: 'ease-out', fill: 'forwards' });
+        fade.onfinish = cleanup;
+      }
+    }, T_OUT);
   }
 
   // ---------- 清單操作 ----------
@@ -420,7 +571,9 @@
   function stop() {
     if (player && playerReady) player.stopVideo();
     isPlaying = false;
-    miniPlayer.classList.remove('visible');
+    stoppedByUser = true;
+    // 電視牆模式時電視留在桌上（回到待機畫面），否則收起迷你播放器
+    if (store.tv === 'off') miniPlayer.classList.remove('visible');
     render();
   }
 
@@ -428,6 +581,7 @@
     const S = YT.PlayerState;
     if (evt.data === S.PLAYING) {
       isPlaying = true;
+      stoppedByUser = false;
       miniPlayer.classList.add('visible');
       const cur = store.items[store.index];
       if (cur && !cur.title && cur.videoId && player.getVideoData) {
@@ -517,15 +671,73 @@
   });
   volInput.addEventListener('change', save);
   closeBtn.addEventListener('click', close);
+  // 切換水族箱／電視牆畫面（含放大隧道轉場）
+  function toggleTv() {
+    const now = performance.now();
+    if (now < tvBusyUntil) return;
+    tvBusyUntil = now + 1250;
+    const entering = store.tv !== 'on';
+    store.tv = entering ? 'on' : 'off';
+    save();
+    // 電視牆畫面的播放清單固定停靠在電視右側（CSS 控制）；先結束水族箱畫面的彈出狀態，
+    // 回到水族箱時面板才不會停在畫面中間
+    if (entering && isOpen) close();
+    tunnelTransition(entering, applyTv);
+    // 焦點移到新畫面的按鈕，鍵盤使用者不會停在被隱藏的元素上
+    setTimeout(() => {
+      const target = entering ? tvBackBtn : orbBtn;
+      if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+    }, 600);
+    toast(entering ? '音樂盒畫面：按播放就會在這裡播放，Esc 回到水族箱' : '回到水族箱', 2600);
+  }
+
+  if (tvBtn) tvBtn.addEventListener('click', toggleTv);
+  if (tvBackBtn) tvBackBtn.addEventListener('click', () => { if (store.tv === 'on') toggleTv(); });
+  if (playAllBtn) playAllBtn.addEventListener('click', () => { if (store.items.length) playIndex(0); });
+  if (filterInput) {
+    filterInput.addEventListener('input', applyFilter);
+    filterInput.addEventListener('keydown', (evt) => {
+      // 搜尋欄按 Esc 先清空，不直接離開畫面
+      if (evt.key === 'Escape' && filterInput.value) {
+        filterInput.value = '';
+        applyFilter();
+        evt.stopPropagation();
+      }
+    });
+  }
+  // 電視牆畫面按 Esc 回到水族箱。整個畫面都在面板裡，面板會擋下按鍵事件，所以在面板上也要接
+  const escToTank = (evt) => {
+    if (evt.key !== 'Escape' || store.tv !== 'on' || evt.target === urlInput) return;
+    toggleTv();
+  };
+  window.addEventListener('keydown', escToTank);
+  panel.addEventListener('keydown', escToTank);
+  if (frostInput) {
+    frostInput.value = String(Math.round(store.frost * 100));
+    frostInput.addEventListener('input', () => {
+      store.frost = Number(frostInput.value) / 100;
+      miniPlayer.style.setProperty('--tv-frost', String(store.frost));
+    });
+    frostInput.addEventListener('change', save);
+  }
   miniStopBtn.addEventListener('click', stop);
 
   // 面板內的滾輪與按鍵不要傳到水族箱（避免縮放鏡頭或觸發 WASD 飛行）
   panel.addEventListener('wheel', (evt) => evt.stopPropagation(), { passive: true });
   panel.addEventListener('keydown', (evt) => evt.stopPropagation());
+  // 窄螢幕的音樂盒是單欄捲動；影片不在面板裡（節點不可搬移），所以跟著面板的捲動一起移動
+  panel.addEventListener('scroll', () => {
+    if (store.tv !== 'on') return;
+    const y = panel.scrollTop;
+    miniPlayer.style.transform = y ? `translateY(${-y}px)` : '';
+  }, { passive: true });
   miniPlayer.addEventListener('wheel', (evt) => evt.stopPropagation(), { passive: true });
 
   load();
   volInput.value = String(store.volume);
+  if (frostInput) frostInput.value = String(Math.round(store.frost * 100));
+  // 開頁時直接套用上次的畫面（電視牆或水族箱）
+  applyTv();
   render();
 
   App.MusicPlayer = {
