@@ -1120,51 +1120,50 @@ body.tv-on {
   --mb-vtop: calc(var(--mb-top) + 16px);
 }
 
-/* 夜晚：近黑底、深紫按鍵、藍紫光暈；主色換成藍紫、副色換成琥珀橘 */
-@media (prefers-color-scheme: dark) {
-  body.tv-on {
-    --rl-bg: #0b0b12;
-    --rl-bg-2: #101019;
-    --rl-surface: #181826;
-    --rl-surface-2: #1e1d30;
-    --rl-surface-3: #25243a;
-    --rl-ink: #f1effa;
-    --rl-ink-2: #dcd8ee;
-    --rl-text: #e4e1f2;
-    --rl-text-dim: #aaa6c2;
-    --rl-gold: #8c82ff;
-    --rl-gold-2: #b1a9ff;
-    --rl-gold-dim: #7c72f6;
-    --rl-gold-text: #c3bcff;
-    --rl-gold-soft: rgba(140, 130, 255, 0.16);
-    --rl-gold-glow: rgba(140, 130, 255, 0.28);
-    --rl-cyan: #ffb347;
-    --rl-cyan-text: #ffc978;
-    --rl-cyan-soft: rgba(255, 170, 60, 0.14);
-    --rl-on-gold: #0b0b12;
-    --rl-border: rgba(140, 130, 255, 0.22);
-    --rl-line: #2b2a44;
-    --rl-warn: #ffd27a;
-    --rl-warn-soft: rgba(255, 196, 70, 0.14);
-    --rl-dark-panel:
-      radial-gradient(circle, rgba(231, 226, 255, 0.09) 1px, transparent 1.5px) 0 0 / 10px 10px,
-      linear-gradient(145deg, #2c2b49 0%, #201f36 60%, #181729 100%);
-    --rl-shadow-1: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 4px 20px rgba(0, 0, 0, 0.4);
-    --rl-shadow-2: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 14px 36px rgba(0, 0, 0, 0.55);
-    --rl-shadow-gold: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 2px 5px rgba(0, 0, 0, 0.6), 0 12px 22px -8px #8c82ff;
-    --fx-glow: #8c82ff;
-    --fx-glow-core: #efecff;
-    --fx-dot: #e7e2ff;
-    --fx-halo: rgba(112, 98, 255, 0.2);
-    --fx-track: #06060b;
-    --fx-field: #0f0f19;
-    --fx-inset: inset 0 2px 6px rgba(0, 0, 0, 0.85), inset 0 -1px 0 rgba(255, 255, 255, 0.07);
-    --fx-knob: #29283f;
-    --fx-knob-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.17) 0%, transparent 45%, rgba(0, 0, 0, 0.34) 100%);
-    --fx-edge: rgba(255, 255, 255, 0.3);
-    --fx-drop: rgba(0, 0, 0, 0.6);
-    --fx-focus: #c3bcff;
-  }
+/* 夜晚：近黑底、深紫按鍵、藍紫光暈；主色換成藍紫、副色換成琥珀橘。
+   是否套用由 music.js 決定（body.mb-dark）：沒按過切換鈕時跟隨系統，按過之後照使用者的選擇 */
+body.tv-on.mb-dark {
+  --rl-bg: #0b0b12;
+  --rl-bg-2: #101019;
+  --rl-surface: #181826;
+  --rl-surface-2: #1e1d30;
+  --rl-surface-3: #25243a;
+  --rl-ink: #f1effa;
+  --rl-ink-2: #dcd8ee;
+  --rl-text: #e4e1f2;
+  --rl-text-dim: #aaa6c2;
+  --rl-gold: #8c82ff;
+  --rl-gold-2: #b1a9ff;
+  --rl-gold-dim: #7c72f6;
+  --rl-gold-text: #c3bcff;
+  --rl-gold-soft: rgba(140, 130, 255, 0.16);
+  --rl-gold-glow: rgba(140, 130, 255, 0.28);
+  --rl-cyan: #ffb347;
+  --rl-cyan-text: #ffc978;
+  --rl-cyan-soft: rgba(255, 170, 60, 0.14);
+  --rl-on-gold: #0b0b12;
+  --rl-border: rgba(140, 130, 255, 0.22);
+  --rl-line: #2b2a44;
+  --rl-warn: #ffd27a;
+  --rl-warn-soft: rgba(255, 196, 70, 0.14);
+  --rl-dark-panel:
+    radial-gradient(circle, rgba(231, 226, 255, 0.09) 1px, transparent 1.5px) 0 0 / 10px 10px,
+    linear-gradient(145deg, #2c2b49 0%, #201f36 60%, #181729 100%);
+  --rl-shadow-1: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 4px 20px rgba(0, 0, 0, 0.4);
+  --rl-shadow-2: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 14px 36px rgba(0, 0, 0, 0.55);
+  --rl-shadow-gold: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 2px 5px rgba(0, 0, 0, 0.6), 0 12px 22px -8px #8c82ff;
+  --fx-glow: #8c82ff;
+  --fx-glow-core: #efecff;
+  --fx-dot: #e7e2ff;
+  --fx-halo: rgba(112, 98, 255, 0.2);
+  --fx-track: #06060b;
+  --fx-field: #0f0f19;
+  --fx-inset: inset 0 2px 6px rgba(0, 0, 0, 0.85), inset 0 -1px 0 rgba(255, 255, 255, 0.07);
+  --fx-knob: #29283f;
+  --fx-knob-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.17) 0%, transparent 45%, rgba(0, 0, 0, 0.34) 100%);
+  --fx-edge: rgba(255, 255, 255, 0.3);
+  --fx-drop: rgba(0, 0, 0, 0.6);
+  --fx-focus: #c3bcff;
 }
 
 /* 整個音樂盒畫面：暖米色底（夜晚為近黑），蓋住後方的書房背景 */
@@ -1232,6 +1231,33 @@ body.tv-on .floating-popover.music-panel::after {
   body.tv-on .floating-popover.music-panel::before {
     animation: none;
   }
+}
+
+/* 表單元件、捲軸也跟著淺／深色 */
+body.tv-on .floating-popover.music-panel {
+  color-scheme: light;
+}
+
+body.tv-on.mb-dark .floating-popover.music-panel {
+  color-scheme: dark;
+}
+
+/* 頂列右側：淺／深色切換＋回到水族箱 */
+body.tv-on .mb-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+body.tv-on .music-panel .mb-scheme {
+  gap: 6px;
+}
+
+body.tv-on .mb-scheme-icon {
+  font-size: 16px;
+  line-height: 1;
+  color: var(--rl-gold-text);
 }
 
 /* 頂列：主色品牌方塊＋標題，右邊是回到水族箱；下緣一道微彎的主色光弧 */
@@ -1874,6 +1900,16 @@ body.tv-on .music-mini-stop {
   }
   body.tv-on .mb-brand-sub {
     display: none;
+  }
+  body.tv-on .mb-scheme-label {
+    display: none;
+  }
+  body.tv-on .music-panel .mb-scheme {
+    width: 44px;
+    padding: 0;
+  }
+  body.tv-on .mb-top-actions {
+    gap: 8px;
   }
   /* 中間底卡改成影片的佔位 */
   body.tv-on .mb-center-card::before {

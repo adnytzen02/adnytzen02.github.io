@@ -63,7 +63,8 @@
     mode: 'loopAll',
     volume: 60,
     index: -1,
-    tv: 'off'      // 目前畫面：off = 水族箱、on = 電視牆
+    tv: 'off',     // 目前畫面：off = 水族箱、on = 電視牆
+    scheme: null   // 音樂盒的淺／深色：null = 跟隨系統，'light' / 'dark' = 使用者按按鈕選的
   };
 
   let player = null;
@@ -100,6 +101,7 @@
       // 舊版存的是 left / right（電視與水族箱並排），一律視為電視牆畫面
       if (p.tv === 'left' || p.tv === 'right') store.tv = 'on';
       else if (TV_MODES.includes(p.tv)) store.tv = p.tv;
+      if (p.scheme === 'light' || p.scheme === 'dark') store.scheme = p.scheme;
     } catch (_) {}
   }
 
@@ -816,6 +818,38 @@
 
   if (tvBtn) tvBtn.addEventListener('click', toggleTv);
   if (tvBackBtn) tvBackBtn.addEventListener('click', () => { if (store.tv === 'on') toggleTv(); });
+  // ---------- 音樂盒淺／深色 ----------
+  // 沒按過按鈕時跟隨系統設定；按過之後記住使用者的選擇
+  const schemeBtn = $('musicSchemeBtn');
+  const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function currentScheme() {
+    return store.scheme || (darkQuery && darkQuery.matches ? 'dark' : 'light');
+  }
+  function applyScheme() {
+    const dark = currentScheme() === 'dark';
+    document.body.classList.toggle('mb-dark', dark);
+    if (!schemeBtn) return;
+    // 按鈕顯示「按下去會變成什麼」；aria-pressed 表示目前是不是深色
+    schemeBtn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    schemeBtn.title = dark ? '切換成淺色' : '切換成深色';
+    schemeBtn.setAttribute('aria-label', dark ? '切換成淺色' : '切換成深色');
+    schemeBtn.querySelector('.mb-scheme-icon').textContent = dark ? '☀' : '☾';
+    schemeBtn.querySelector('.mb-scheme-label').textContent = dark ? '淺色' : '深色';
+  }
+  if (schemeBtn) {
+    schemeBtn.addEventListener('click', () => {
+      store.scheme = currentScheme() === 'dark' ? 'light' : 'dark';
+      save();
+      applyScheme();
+    });
+  }
+  if (darkQuery) {
+    const onSystemChange = () => { if (!store.scheme) applyScheme(); };
+    if (darkQuery.addEventListener) darkQuery.addEventListener('change', onSystemChange);
+    else if (darkQuery.addListener) darkQuery.addListener(onSystemChange);
+  }
+  // 初始套用放在 load() 之後（檔案最下方），才會用到上次存的選擇
+
   if (exportBtn) exportBtn.addEventListener('click', exportPlaylist);
   if (importBtn && importFile) {
     importBtn.addEventListener('click', () => importFile.click());
@@ -859,6 +893,7 @@
   load();
   volInput.value = String(store.volume);
   // 開頁時直接套用上次的畫面（電視牆或水族箱）
+  applyScheme();
   applyTv();
   render();
 
