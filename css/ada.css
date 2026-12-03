@@ -1,0 +1,1933 @@
+:root {
+  --text-dark: #1d2625;
+  --text-light: #f4f7f6;
+  --frosted-bg: rgba(255, 255, 255, 0.22);
+  --frosted-dark: rgba(16, 24, 24, 0.54);
+  --frosted-border: rgba(255, 255, 255, 0.36);
+  --ada-emerald: #2bc48a;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #d8dad7;
+  font-family: "Inter", "Helvetica Neue", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  color: var(--text-light);
+  -webkit-font-smoothing: antialiased;
+}
+
+#studioBackdropCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.studio-stage {
+  position: relative;
+  z-index: 1;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rimless-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+#ada3DCanvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  touch-action: none;
+}
+
+#hudOverlayCanvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  touch-action: none;
+}
+
+/* 自動淡出極簡攝影介面：平時隱去，滑鼠移動或靠近即浮現 */
+.auto-fade-ui {
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body.ui-idle .hud-top.auto-fade-ui,
+body.ui-idle .freecam-hint.auto-fade-ui {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+}
+
+.freecam-hint {
+  position: absolute;
+  left: 32px;
+  bottom: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(16, 24, 24, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: rgba(244, 248, 247, 0.88);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  z-index: 11;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.freecam-hint.visible {
+  opacity: 1;
+}
+
+.freecam-hint b {
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.freecam-hint .fc-dot {
+  opacity: 0.45;
+}
+
+@media (max-width: 1100px) {
+  .freecam-hint {
+    bottom: 78px;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    max-width: calc(100% - 24px);
+    overflow: hidden;
+  }
+  body.ui-idle .freecam-hint.auto-fade-ui {
+    transform: translateX(-50%) translateY(6px);
+  }
+}
+
+body.ui-idle .orb-dock.auto-fade-ui {
+  opacity: 0.08;
+  transform: translateX(-50%) translateY(8px);
+}
+
+body.ui-idle .orb-dock.auto-fade-ui:hover {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* 頂部無邊框精品攝影排版資訊列 */
+.hud-top {
+  position: absolute;
+  top: 22px;
+  left: 32px;
+  right: 32px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 10;
+  color: rgba(28, 38, 36, 0.82);
+  transition: color 0.4s ease, opacity 0.65s ease, transform 0.65s ease;
+}
+
+body[data-light="moon"] .hud-top {
+  color: rgba(232, 242, 248, 0.85);
+}
+
+.editorial-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.brand-en {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  opacity: 0.72;
+}
+
+.brand-zh {
+  font-size: 17px;
+  font-weight: 300;
+  letter-spacing: 0.14em;
+}
+
+.lens-spec {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  opacity: 0.55;
+  margin-top: 2px;
+}
+
+.editorial-stats {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.stat-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.stat-k {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  opacity: 0.55;
+}
+
+.stat-unit strong {
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-unit small {
+  font-size: 10.5px;
+  opacity: 0.5;
+  margin-left: 2px;
+}
+
+/* 微距單眼取景器角標 */
+.macro-viewfinder {
+  position: absolute;
+  inset: 14% 18%;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0;
+  transform: scale(1.03);
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+
+.macro-viewfinder.active {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.vf-corner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: rgba(255, 255, 255, 0.52);
+  border-style: solid;
+}
+
+.vf-corner.tl { top: 0; left: 0; border-width: 1px 0 0 1px; }
+.vf-corner.tr { top: 0; right: 0; border-width: 1px 1px 0 0; }
+.vf-corner.bl { bottom: 0; left: 0; border-width: 0 0 1px 1px; }
+.vf-corner.br { bottom: 0; right: 0; border-width: 0 1px 1px 0; }
+
+.vf-readout {
+  position: absolute;
+  bottom: -20px;
+  right: 0;
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: rgba(255, 255, 255, 0.68);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* 底部半透明磨砂毛玻璃浮動圓鈕列 */
+.orb-dock {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 12;
+  padding: 6px 10px;
+}
+
+.glass-orb {
+  position: relative;
+  appearance: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  background: rgba(22, 32, 32, 0.36);
+  color: #f7faf9;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.glass-orb:hover {
+  transform: translateY(-3px) scale(1.05);
+  background: rgba(22, 34, 34, 0.58);
+  border-color: rgba(255, 255, 255, 0.72);
+}
+
+.glass-orb:active {
+  transform: scale(0.95);
+}
+
+.glass-orb.active {
+  background: rgba(255, 255, 255, 0.88);
+  color: #132220;
+  border-color: #ffffff;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+}
+
+/* 圓鈕上方極簡懸浮文字標籤 */
+.glass-orb::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: 54px;
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 24, 24, 0.76);
+  backdrop-filter: blur(8px);
+  color: #f4f8f7;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.glass-orb:hover::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.orb-dot-sep {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+/* 子功能浮動薄面板 */
+.floating-popover {
+  position: absolute;
+  bottom: 82px;
+  left: 50%;
+  transform: translateX(-50%) translateY(10px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(18, 26, 26, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.26);
+  max-width: calc(100% - 28px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  z-index: 14;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.floating-popover::-webkit-scrollbar {
+  display: none;
+}
+
+.floating-popover.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+}
+
+.popover-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  color: rgba(255, 255, 255, 0.55);
+  padding: 0 6px;
+}
+
+.popover-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+}
+
+.pill-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f7f6;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.pill-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.pill-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pill-btn.active {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.56);
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+}
+
+.pill-btn.primary-pill {
+  background: rgba(255, 255, 255, 0.9);
+  color: #152220;
+  font-weight: 500;
+}
+
+.pill-btn.muted-off {
+  opacity: 0.58;
+}
+
+.pill-btn.danger-text {
+  color: #ffb8b5;
+}
+
+/* 極簡微距觀察小卡 */
+.shrimp-card {
+  position: absolute;
+  top: 84px;
+  left: 32px;
+  width: 256px;
+  padding: 15px 17px;
+  border-radius: 16px;
+  background: rgba(16, 24, 24, 0.64);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.25);
+  z-index: 15;
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.shrimp-card.visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.shrimp-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.shrimp-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.species-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.shrimp-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.shrimp-card-title {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+}
+
+.shrimp-species-sub {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.58);
+  margin-top: 2px;
+}
+
+.rename-link {
+  appearance: none;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.85);
+  font-family: inherit;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.rename-row {
+  display: none;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.rename-row.open {
+  display: flex;
+}
+
+.rename-input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  padding: 4px 8px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+  user-select: text;
+}
+
+.rename-save-btn {
+  appearance: none;
+  border: none;
+  background: rgba(255, 255, 255, 0.88);
+  color: #142220;
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.card-close {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.shrimp-meta {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.76);
+  margin-bottom: 11px;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+
+.hunger-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  margin-bottom: 5px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.hunger-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.hunger-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #6be8b5;
+  transition: width 0.25s ease;
+}
+
+/* 極簡輕提示 */
+.toast {
+  position: absolute;
+  top: 28px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(16, 24, 24, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(14px);
+  color: #f5f9f8;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.26s ease, transform 0.26s ease;
+  z-index: 20;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* 對話框 */
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 16, 16, 0.45);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 30;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.modal-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.modal-box {
+  width: min(330px, calc(100% - 32px));
+  padding: 22px;
+  border-radius: 18px;
+  background: rgba(20, 28, 28, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.modal-title {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  margin-bottom: 8px;
+}
+
+.modal-desc {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.65;
+  margin-bottom: 18px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.modal-btn {
+  appearance: none;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.modal-btn.danger {
+  background: rgba(235, 96, 92, 0.85);
+  border-color: transparent;
+}
+
+@media (max-width: 720px) {
+  .hud-top {
+    top: 14px;
+    left: 16px;
+    right: 16px;
+  }
+  .editorial-stats {
+    gap: 14px;
+  }
+  .orb-dock {
+    gap: 8px;
+  }
+  .glass-orb {
+    width: 39px;
+    height: 39px;
+  }
+  .shrimp-card {
+    left: 16px;
+    width: 232px;
+  }
+}
+
+/* =========================================================
+   背景音樂播放清單（YouTube）
+   ========================================================= */
+.floating-popover.music-panel {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 420px;
+  max-width: calc(100% - 28px);
+  padding: 12px 14px;
+  border-radius: 18px;
+  overflow: visible;
+}
+
+.music-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.music-head .popover-label {
+  padding: 0;
+}
+
+.music-now {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.82);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.music-close {
+  position: static;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.music-add-row {
+  display: flex;
+  gap: 6px;
+}
+
+.music-url-input {
+  padding: 6px 10px;
+}
+
+.music-url-input::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.music-list {
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+
+.music-list:empty {
+  display: none;
+}
+
+.music-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 10px;
+}
+
+.music-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.music-item.current {
+  background: rgba(43, 196, 138, 0.18);
+}
+
+.music-item-main {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #f3f7f6;
+  font-family: inherit;
+  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.music-item-idx {
+  width: 18px;
+  flex-shrink: 0;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.5);
+  font-variant-numeric: tabular-nums;
+}
+
+.music-item.current .music-item-idx {
+  color: var(--ada-emerald);
+}
+
+.music-item-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.music-item-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.music-item-act {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.music-item-act:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.music-item-act:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.music-item-act.danger:hover {
+  color: #ffb8b5;
+}
+
+.music-empty {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+  padding: 6px 2px;
+}
+
+.music-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.music-vol {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.music-vol input[type="range"] {
+  width: 90px;
+  accent-color: var(--ada-emerald);
+  cursor: pointer;
+}
+
+.glass-orb.playing:not(.active) {
+  border-color: rgba(43, 196, 138, 0.9);
+  box-shadow: 0 0 0 3px rgba(43, 196, 138, 0.25), 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+/* YouTube 迷你播放器：播放時固定在右下角（依 YouTube 規範保持可見，至少 200×200） */
+.music-mini-player {
+  position: absolute;
+  right: 18px;
+  bottom: 84px;
+  width: 240px;
+  height: 200px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3);
+  z-index: 13;
+  display: none;
+}
+
+.music-mini-player.visible {
+  display: block;
+}
+
+/* 水族箱畫面：影片只在音樂盒（電視牆）畫面顯示。
+   這裡不能用 display: none（播放器可能被停掉），改成移到畫面外、完全透明，
+   讓播放器照常運作、聲音繼續；切回音樂盒時同一個播放器直接出現，不會重新載入。 */
+body:not(.tv-on) .music-mini-player.visible {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  right: auto;
+  bottom: auto;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.music-mini-player iframe,
+.music-mini-player #ytPlayerHost {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border: 0;
+}
+
+.music-mini-stop {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-family: inherit;
+  font-size: 11px;
+  background: rgba(16, 24, 24, 0.72);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.music-mini-player:hover .music-mini-stop {
+  opacity: 1;
+}
+
+@media (max-width: 720px) {
+  .floating-popover.music-panel {
+    width: calc(100% - 24px);
+  }
+  .music-mini-player {
+    right: 12px;
+    bottom: 76px;
+  }
+}
+
+.pill-btn[hidden] {
+  display: none;
+}
+
+.music-file-note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(255, 236, 200, 0.92);
+  background: rgba(255, 200, 120, 0.12);
+  border: 1px solid rgba(255, 210, 140, 0.28);
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+
+/* =========================================================
+   電視牆畫面（音樂盒）：與水族箱是兩個不同的畫面，按按鈕切換。
+   深藍夜色＋三團彩色光暈的背景，上面是毛玻璃卡片：
+   左欄「加入歌曲／畫面設定」、中間影片與播放控制、右欄歌曲清單。
+   播放清單面板（#musicPanel）在這個畫面展開成全螢幕；YouTube 播放器節點
+   不可搬移（會重新載入影片），所以用同一組尺寸變數把它疊在中間卡片上。
+   ========================================================= */
+.tank-viewport {
+  position: absolute;
+  inset: 0;
+}
+
+/* 水族箱畫面：音樂盒專用的元素一律隱藏，外層用 display: contents 維持原本的小面板排版 */
+.tv-idle,
+.mb-topbar,
+.mb-title,
+.mb-hint,
+.mb-songs-head,
+.mb-filter,
+.mb-center-card {
+  display: none;
+}
+
+.mb-left,
+.mb-card {
+  display: contents;
+}
+
+/* 歌單備份只在電視牆（音樂盒）畫面出現 */
+.mb-io,
+.mb-tip {
+  display: none;
+}
+
+/* 切到電視牆：水族箱與它的介面全部隱藏（3D 也暫停繪製，見 main.js） */
+body.tv-on .tank-viewport,
+body.tv-on .hud-top,
+body.tv-on .macro-viewfinder,
+body.tv-on .shrimp-card,
+body.tv-on .freecam-hint,
+body.tv-on #decorPanel,
+body.tv-on #shrimpPickerPanel,
+body.tv-on #viewPanel,
+body.tv-on #settingsPanel,
+body.tv-on .orb-dock {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ---------- 音樂盒的美術：點陣柔光（dotglow） ----------
+   白天：暖米色底、白色按鍵、琥珀橘光暈；夜晚：近黑底、深紫按鍵、藍紫光暈（另外配色，不是反轉）。
+   變數沿用 --rl-gold 等名稱：白天是琥珀橘、夜晚是藍紫；--rl-cyan 是副色。
+   擬物化質感：輸入框與滑桿是往內陷的凹槽，按鍵是浮起的方塊、底緣透出金光；
+   背景是上方柔光＋往外淡出的點陣。token 只在電視牆畫面（body.tv-on）生效，不影響水族箱。 */
+body.tv-on {
+  --rl-bg: #efeae2;
+  --rl-bg-2: #e7e0d5;
+  --rl-surface: #fbf8f3;
+  --rl-surface-2: #f5f0e8;
+  --rl-surface-3: #e6dfd3;
+  --rl-ink: #2a251e;
+  --rl-ink-2: #40382e;
+  --rl-text: #2a251e;
+  --rl-text-dim: #62574a;
+  --rl-gold: #f0921e;          /* 主色：琥珀橘 */
+  --rl-gold-2: #ffb347;
+  --rl-gold-dim: #d9700a;
+  --rl-gold-text: #8f4700;
+  --rl-gold-soft: #ffe7c7;
+  --rl-gold-glow: rgba(255, 154, 31, 0.26);
+  --rl-cyan: #8c82ff;          /* 副色：夜晚的藍紫 */
+  --rl-cyan-text: #4e40c4;
+  --rl-cyan-soft: #ebe8ff;
+  --rl-on-gold: #2a1a04;
+  --rl-border: rgba(170, 120, 60, 0.24);
+  --rl-line: #dcd3c5;
+  --rl-warn: #764700;
+  --rl-warn-soft: #ffeccc;
+  /* 深色面板＝夜晚的按鍵表面，疊一層點陣 */
+  --rl-dark-panel:
+    radial-gradient(circle, rgba(231, 226, 255, 0.1) 1px, transparent 1.5px) 0 0 / 10px 10px,
+    linear-gradient(145deg, #2c2b49 0%, #1d1c31 60%, #131221 100%);
+  --rl-dark-text: #ebe8f7;
+  /* 陰影帶一道頂緣高光，卡片看起來像浮起的面板 */
+  --rl-shadow-1: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 2px rgba(120, 92, 52, 0.1), 0 6px 20px rgba(120, 92, 52, 0.09);
+  --rl-shadow-2: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 12px 32px rgba(120, 92, 52, 0.16);
+  --rl-shadow-gold: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 2px 5px rgba(120, 92, 52, 0.3), 0 12px 22px -8px #ff9a1f;
+  --rl-holo: linear-gradient(180deg, var(--rl-gold-2) 0%, var(--rl-gold) 45%, var(--rl-cyan) 100%);
+  /* 這個主題標題與數字都用黑體；膠囊改成圓角方形的按鍵 */
+  --rl-font-serif: var(--rl-font-sans);
+  --rl-font-sans: "Noto Sans TC", "Noto Sans CJK TC", system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --rl-r-btn: 14px;
+  --rl-r-card: 22px;
+  --rl-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* 擬物化質感（共用質感層的效果 token） */
+  --fx-glow: #ff9a1f;
+  --fx-glow-core: #ffd9a0;
+  --fx-dot: #d9700a;
+  --fx-halo: rgba(255, 176, 74, 0.3);
+  --fx-track: #dcd4c7;
+  --fx-field: #e9e2d6;
+  --fx-inset: inset 0 2px 5px rgba(108, 84, 50, 0.3), inset 0 -1px 0 rgba(255, 255, 255, 0.9);
+  --fx-knob: #ffffff;
+  --fx-knob-sheen: linear-gradient(145deg, #fff 0%, transparent 45%, rgba(196, 176, 146, 0.34) 100%);
+  --fx-edge: rgba(255, 255, 255, 1);
+  --fx-drop: rgba(120, 92, 52, 0.3);
+  --fx-focus: #8a4b00;
+  --fx-cta: linear-gradient(145deg, var(--rl-gold-2), var(--rl-gold) 55%, var(--rl-gold-dim));
+  /* 底緣發光細線：中間最亮、往兩側淡出 */
+  --fx-glowline: linear-gradient(90deg, transparent 6%, var(--fx-glow) 30%, var(--fx-glow-core) 50%, var(--fx-glow) 70%, transparent 94%);
+
+  /* 版面尺寸（桌機：三欄） */
+  --mb-pad: 16px;
+  --mb-gap: 16px;
+  --mb-top: 76px;
+  --mb-l: clamp(230px, 22vw, 330px);
+  --mb-r: clamp(270px, 27vw, 420px);
+  /* 中間卡片的位置與寬度；影片在卡片內縮 16px */
+  --mb-cx: calc(var(--mb-pad) + var(--mb-l) + var(--mb-gap));
+  --mb-cw: calc(100vw - 2 * var(--mb-pad) - var(--mb-l) - var(--mb-r) - 2 * var(--mb-gap));
+  --mb-vx: calc(var(--mb-cx) + 16px);
+  --mb-vw: calc(var(--mb-cw) - 32px);
+  /* 影片 16:9；畫面太矮時限制高度，留空間給下方的播放控制 */
+  --mb-vh: min(calc((var(--mb-cw) - 32px) * 9 / 16), calc(100vh - var(--mb-top) - var(--mb-pad) - 220px));
+  --mb-vtop: calc(var(--mb-top) + 16px);
+}
+
+/* 夜晚：近黑底、深紫按鍵、藍紫光暈；主色換成藍紫、副色換成琥珀橘。
+   是否套用由 music.js 決定（body.mb-dark）：沒按過切換鈕時跟隨系統，按過之後照使用者的選擇 */
+body.tv-on.mb-dark {
+  --rl-bg: #0b0b12;
+  --rl-bg-2: #101019;
+  --rl-surface: #181826;
+  --rl-surface-2: #1e1d30;
+  --rl-surface-3: #25243a;
+  --rl-ink: #f1effa;
+  --rl-ink-2: #dcd8ee;
+  --rl-text: #e4e1f2;
+  --rl-text-dim: #aaa6c2;
+  --rl-gold: #8c82ff;
+  --rl-gold-2: #b1a9ff;
+  --rl-gold-dim: #7c72f6;
+  --rl-gold-text: #c3bcff;
+  --rl-gold-soft: rgba(140, 130, 255, 0.16);
+  --rl-gold-glow: rgba(140, 130, 255, 0.28);
+  --rl-cyan: #ffb347;
+  --rl-cyan-text: #ffc978;
+  --rl-cyan-soft: rgba(255, 170, 60, 0.14);
+  --rl-on-gold: #0b0b12;
+  --rl-border: rgba(140, 130, 255, 0.22);
+  --rl-line: #2b2a44;
+  --rl-warn: #ffd27a;
+  --rl-warn-soft: rgba(255, 196, 70, 0.14);
+  --rl-dark-panel:
+    radial-gradient(circle, rgba(231, 226, 255, 0.09) 1px, transparent 1.5px) 0 0 / 10px 10px,
+    linear-gradient(145deg, #2c2b49 0%, #201f36 60%, #181729 100%);
+  --rl-shadow-1: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 4px 20px rgba(0, 0, 0, 0.4);
+  --rl-shadow-2: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 14px 36px rgba(0, 0, 0, 0.55);
+  --rl-shadow-gold: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 2px 5px rgba(0, 0, 0, 0.6), 0 12px 22px -8px #8c82ff;
+  --fx-glow: #8c82ff;
+  --fx-glow-core: #efecff;
+  --fx-dot: #e7e2ff;
+  --fx-halo: rgba(112, 98, 255, 0.2);
+  --fx-track: #06060b;
+  --fx-field: #0f0f19;
+  --fx-inset: inset 0 2px 6px rgba(0, 0, 0, 0.85), inset 0 -1px 0 rgba(255, 255, 255, 0.07);
+  --fx-knob: #29283f;
+  --fx-knob-sheen: linear-gradient(145deg, rgba(255, 255, 255, 0.17) 0%, transparent 45%, rgba(0, 0, 0, 0.34) 100%);
+  --fx-edge: rgba(255, 255, 255, 0.3);
+  --fx-drop: rgba(0, 0, 0, 0.6);
+  --fx-focus: #c3bcff;
+}
+
+/* 整個音樂盒畫面：暖米色底（夜晚為近黑），蓋住後方的書房背景 */
+body.tv-on .floating-popover.music-panel {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: auto;
+  max-width: none;
+  height: auto;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+  overflow: hidden;
+  z-index: 5;
+  color: var(--rl-text);
+  font: 400 15px/1.6 var(--rl-font-sans);
+  background: var(--rl-bg);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  scrollbar-color: color-mix(in srgb, var(--rl-gold) 45%, transparent) transparent;
+  /* 不沿用水族箱小面板的滑入動畫（否則開頁時會從畫面中間滑過來） */
+  transition: none;
+}
+
+/* 背景第一層：頁面上方的主色柔光＋右上角的副色光，緩慢飄移 */
+body.tv-on .floating-popover.music-panel::before {
+  content: "";
+  position: absolute;
+  inset: -6% -6% auto;
+  height: 80%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 18%, var(--fx-halo) 0, transparent min(36rem, 95vmin)),
+    radial-gradient(40% 60% at 15% 10%, var(--rl-gold-glow), transparent 70%),
+    radial-gradient(35% 55% at 85% 0%, var(--rl-cyan-soft), transparent 70%);
+  animation: rl-aura 26s ease-in-out infinite alternate;
+}
+
+/* 背景第二層：往外淡出的點陣 */
+body.tv-on .floating-popover.music-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.16;
+  background: radial-gradient(circle, var(--fx-dot) 1px, transparent 1.6px) 0 0 / 13px 13px;
+  -webkit-mask-image: radial-gradient(circle at 50% 12%, #000 0, transparent min(30rem, 80vmin));
+  mask-image: radial-gradient(circle at 50% 12%, #000 0, transparent min(30rem, 80vmin));
+}
+
+@keyframes rl-aura {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(-3%, 2%, 0) scale(1.06); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.tv-on .floating-popover.music-panel::before {
+    animation: none;
+  }
+}
+
+/* 表單元件、捲軸也跟著淺／深色 */
+body.tv-on .floating-popover.music-panel {
+  color-scheme: light;
+}
+
+body.tv-on.mb-dark .floating-popover.music-panel {
+  color-scheme: dark;
+}
+
+/* 頂列右側：淺／深色切換＋回到水族箱 */
+body.tv-on .mb-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+body.tv-on .music-panel .mb-scheme {
+  gap: 6px;
+}
+
+body.tv-on .mb-scheme-icon {
+  font-size: 16px;
+  line-height: 1;
+  color: var(--rl-gold-text);
+}
+
+/* 頂列：主色品牌方塊＋標題，右邊是回到水族箱；下緣一道微彎的主色光弧 */
+body.tv-on .mb-topbar {
+  display: flex;
+  position: absolute;
+  left: var(--mb-pad);
+  right: var(--mb-pad);
+  top: 0;
+  height: calc(var(--mb-top) - 12px);
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+body.tv-on .mb-topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 14px;
+  pointer-events: none;
+  /* 光弧形狀用 SVG 遮罩，顏色跟著主題：中間最亮、往兩側淡出 */
+  background: linear-gradient(90deg, transparent, var(--rl-gold) 30%, var(--fx-glow-core) 50%, var(--rl-gold) 70%, transparent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 22' preserveAspectRatio='none'%3E%3Cpath d='M0 21 Q500 -1 1000 21' fill='none' stroke='%23000' stroke-width='1.6' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 22' preserveAspectRatio='none'%3E%3Cpath d='M0 21 Q500 -1 1000 21' fill='none' stroke='%23000' stroke-width='1.6' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+
+body.tv-on .mb-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+body.tv-on .mb-brand-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--rl-on-gold);
+  background: var(--fx-glowline) bottom / 100% 2px no-repeat, var(--fx-cta);
+  box-shadow: var(--rl-shadow-gold);
+}
+
+body.tv-on .mb-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+body.tv-on .mb-brand-name {
+  font: 700 17px/1.1 var(--rl-font-serif);
+  letter-spacing: 0.02em;
+  color: var(--rl-ink);
+  white-space: nowrap;
+}
+
+body.tv-on .mb-brand-sub {
+  margin-top: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--rl-gold-text);
+  white-space: nowrap;
+}
+
+/* 卡片：浮起的面板、圓角 22px；左側一道主色→副色的光帶 */
+body.tv-on .mb-card,
+body.tv-on .mb-center-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: relative;
+  padding: 16px 16px 16px 20px;
+  border: 1px solid var(--rl-border);
+  border-radius: var(--rl-r-card);
+  background: var(--rl-surface);
+  box-shadow: var(--rl-shadow-1);
+  overflow: hidden;
+  min-width: 0;
+}
+
+body.tv-on .mb-card::before,
+body.tv-on .mb-center-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--rl-holo);
+  background-size: 100% 200%;
+  animation: rl-ribbon 6s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes rl-ribbon {
+  from { background-position: 0 0; }
+  to { background-position: 0 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.tv-on .mb-card::before,
+  body.tv-on .mb-center-card::before {
+    animation: none;
+  }
+}
+
+body.tv-on .mb-left {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mb-gap);
+  position: absolute;
+  left: var(--mb-pad);
+  top: var(--mb-top);
+  bottom: var(--mb-pad);
+  width: var(--mb-l);
+}
+
+body.tv-on .mb-set {
+  flex: 1 1 auto;
+}
+
+body.tv-on .mb-center-card {
+  display: block;
+  position: absolute;
+  left: var(--mb-cx);
+  top: var(--mb-top);
+  width: var(--mb-cw);
+  bottom: var(--mb-pad);
+}
+
+body.tv-on .mb-songs {
+  position: absolute;
+  right: var(--mb-pad);
+  top: var(--mb-top);
+  bottom: var(--mb-pad);
+  width: var(--mb-r);
+}
+
+/* 小標：主色文字、寬字距、全大寫 */
+body.tv-on .mb-title {
+  display: block;
+  margin: 0;
+  font: 700 12px/1.4 var(--rl-font-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--rl-gold-text);
+}
+
+body.tv-on .mb-title-lg {
+  font: 700 20px/1.4 var(--rl-font-serif);
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--rl-ink);
+}
+
+body.tv-on .mb-count {
+  font: 700 12.5px var(--rl-font-sans);
+  letter-spacing: 0;
+  color: var(--rl-text-dim);
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+body.tv-on .mb-hint {
+  display: block;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--rl-text-dim);
+}
+
+body.tv-on .mb-songs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* 本機開啟的提醒：暖黃色提示列 */
+body.tv-on .music-file-note {
+  color: var(--rl-ink-2);
+  background: var(--rl-warn-soft);
+  border: 0;
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+/* ---------- 凹槽：輸入框、搜尋欄、滑桿都是往內陷的軌道 ---------- */
+body.tv-on .music-panel .rename-input,
+body.tv-on .mb-filter {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--fx-field);
+  box-shadow: var(--fx-inset);
+  color: var(--rl-text);
+  font: inherit;
+  font-size: 14px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+body.tv-on .mb-filter {
+  flex: 0 0 auto;
+}
+
+body.tv-on .music-panel .rename-input::placeholder {
+  color: var(--rl-text-dim);
+  opacity: 0.85;
+}
+
+body.tv-on .music-panel .rename-input:focus {
+  outline: none;
+  border-color: var(--fx-focus);
+  box-shadow: var(--fx-inset), 0 0 0 3px var(--rl-gold-glow);
+}
+
+body.tv-on .music-panel :focus-visible {
+  outline: 3px solid var(--fx-focus);
+  outline-offset: 2px;
+}
+
+body.tv-on .music-panel .rename-input:focus-visible {
+  outline: none;
+}
+
+body.tv-on .music-add-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 欄寬不夠時，加入按鈕自動換到下一行 */
+body.tv-on .music-add-row .music-url-input {
+  flex: 1 1 160px;
+}
+
+/* 滑桿：凹槽軌道＋主色浮起的旋鈕 */
+body.tv-on .music-panel input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 99px;
+  background: var(--fx-track);
+  box-shadow: var(--fx-inset);
+  cursor: pointer;
+}
+
+body.tv-on .music-panel input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--fx-cta);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 5px var(--fx-drop), 0 6px 12px -4px var(--fx-glow);
+}
+
+body.tv-on .music-panel input[type="range"]::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--fx-cta);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 5px var(--fx-drop), 0 6px 12px -4px var(--fx-glow);
+}
+
+/* ---------- 按鍵：浮起的方塊，頂緣高光、底緣透出主色細光 ---------- */
+body.tv-on .music-panel .pill-btn,
+body.tv-on .music-panel .rename-save-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: var(--rl-r-btn);
+  background: var(--fx-glowline) bottom / 100% 2px no-repeat, var(--fx-knob-sheen), var(--fx-knob);
+  color: var(--rl-ink);
+  font: 700 14px/1.2 var(--rl-font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 var(--fx-edge), 0 1px 3px var(--fx-drop), 0 9px 16px -7px var(--fx-glow);
+  transition: transform 0.15s var(--rl-ease), box-shadow 0.2s, filter 0.2s;
+}
+
+body.tv-on .music-panel .pill-btn:hover:not(:disabled),
+body.tv-on .music-panel .rename-save-btn:hover {
+  filter: brightness(1.04);
+  box-shadow: inset 0 1px 0 var(--fx-edge), 0 2px 5px var(--fx-drop), 0 14px 22px -8px var(--fx-glow);
+}
+
+body.tv-on .music-panel .pill-btn:active:not(:disabled),
+body.tv-on .music-panel .rename-save-btn:active {
+  transform: scale(0.97);
+}
+
+body.tv-on .music-panel .pill-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  box-shadow: inset 0 1px 0 var(--fx-edge), 0 1px 3px var(--fx-drop);
+}
+
+/* 主要動作：主色填滿（播放、從頭播放） */
+body.tv-on .music-panel .mb-play-all,
+body.tv-on .music-panel .music-controls #musicPlayBtn {
+  background: var(--fx-glowline) bottom / 100% 2px no-repeat, var(--fx-cta);
+  color: var(--rl-on-gold);
+  box-shadow: var(--rl-shadow-gold);
+}
+
+body.tv-on .music-panel .mb-play-all:hover:not(:disabled),
+body.tv-on .music-panel .music-controls #musicPlayBtn:hover:not(:disabled) {
+  box-shadow: var(--rl-shadow-gold), 0 16px 30px -8px var(--fx-glow);
+}
+
+body.tv-on .mb-back {
+  color: var(--rl-gold-text) !important;
+}
+
+/* 設定卡片：歌單備份 */
+body.tv-on .mb-io {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+body.tv-on .mb-io-label {
+  margin: 0;
+  font: 700 14px/1.4 var(--rl-font-sans);
+  color: var(--rl-ink-2);
+}
+
+body.tv-on .mb-io-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+body.tv-on .mb-io-btns .pill-btn {
+  flex: 1 1 110px;
+}
+
+/* 設定卡片最下方：瀏覽器建議（主色淡底的提示框） */
+body.tv-on .mb-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px dashed var(--rl-line);
+}
+
+body.tv-on .mb-tip-text {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--rl-gold-soft);
+  color: var(--rl-gold-text);
+  font: 700 13.5px/1.6 var(--rl-font-sans);
+}
+
+body.tv-on .mb-tip-text a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+body.tv-on .mb-tip-text a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* ---------- 歌曲清單：細線分隔的列，正在播放的一列淡金底 ---------- */
+body.tv-on .music-panel .music-list {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+  gap: 0;
+  margin: 0 -4px;
+}
+
+body.tv-on .music-item {
+  border-radius: 12px;
+  border-top: 1px solid var(--rl-line);
+  gap: 4px;
+}
+
+body.tv-on .music-item:first-child {
+  border-top-color: transparent;
+}
+
+body.tv-on .music-item:hover {
+  background: var(--rl-surface-3);
+}
+
+body.tv-on .music-item-main {
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 700;
+  padding: 8px 10px;
+  color: var(--rl-ink);
+}
+
+body.tv-on .music-item-idx {
+  color: var(--rl-text-dim);
+  font-weight: 700;
+}
+
+body.tv-on .music-item.current {
+  background: var(--fx-glowline) bottom / 100% 2px no-repeat, var(--rl-gold-soft);
+  border-top-color: transparent;
+}
+
+body.tv-on .music-item.current + .music-item {
+  border-top-color: transparent;
+}
+
+body.tv-on .music-item.current .music-item-idx {
+  color: var(--rl-gold-text);
+}
+
+body.tv-on .music-item-tag {
+  background: var(--rl-gold-soft);
+  color: var(--rl-gold-text);
+  font-weight: 700;
+  border-radius: 8px;
+}
+
+body.tv-on .music-item-act {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--rl-text-dim);
+}
+
+body.tv-on .music-item-act:hover:not(:disabled) {
+  background: var(--rl-surface-3);
+  color: var(--rl-ink);
+}
+
+body.tv-on .music-empty {
+  font-size: 14px;
+  color: var(--rl-text-dim);
+}
+
+/* 影片下方：目前播放的歌名（襯線字） */
+body.tv-on .music-panel .music-head {
+  position: absolute;
+  z-index: 1;
+  left: var(--mb-vx);
+  width: var(--mb-vw);
+  top: calc(var(--mb-vtop) + var(--mb-vh) + 16px);
+}
+
+body.tv-on .music-head .popover-label,
+body.tv-on .music-head .music-close {
+  display: none;
+}
+
+body.tv-on .music-now {
+  font: 700 18px/1.4 var(--rl-font-serif);
+  letter-spacing: 0.02em;
+  color: var(--rl-ink);
+}
+
+/* 播放控制：圓角方形的浮起按鍵，中間的播放鍵最大、主色 */
+body.tv-on .music-panel .music-controls {
+  position: absolute;
+  z-index: 1;
+  left: var(--mb-vx);
+  width: var(--mb-vw);
+  top: calc(var(--mb-vtop) + var(--mb-vh) + 60px);
+  justify-content: center;
+  gap: 14px;
+}
+
+body.tv-on .music-panel .music-controls #musicPrevBtn,
+body.tv-on .music-panel .music-controls #musicNextBtn {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: var(--rl-r-btn);
+  font-size: 13px;
+}
+
+body.tv-on .music-panel .music-controls #musicPlayBtn {
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border-radius: var(--rl-r-btn);
+  font-size: 18px;
+}
+
+body.tv-on .music-controls #musicTvBtn {
+  display: none;
+}
+
+/* 音量獨立一行，置中 */
+body.tv-on .music-vol {
+  flex: 0 0 100%;
+  justify-content: center;
+  gap: 10px;
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+body.tv-on .music-vol input[type="range"] {
+  flex: 0 1 260px;
+}
+
+/* ---------- 影片（YouTube 播放器疊在中間卡片上）：主色畫框 ---------- */
+body.tv-on .music-mini-player {
+  --tv-inner-radius: 14px;
+  display: block;
+  top: var(--mb-vtop);
+  left: var(--mb-vx);
+  right: auto;
+  bottom: auto;
+  width: var(--mb-vw);
+  height: var(--mb-vh);
+  border-radius: 16px;
+  border: 2px solid var(--rl-gold);
+  background: #0b0b12;
+  box-shadow: var(--rl-shadow-2), 0 14px 30px -14px var(--fx-glow);
+  z-index: 6;
+}
+
+body.tv-on .music-mini-player #ytPlayerHost,
+body.tv-on .music-mini-player iframe {
+  border-radius: var(--tv-inner-radius);
+  overflow: hidden;
+}
+
+/* 待機畫面：設計檔的深色面板（夜晚按鍵表面＋點陣） */
+body.tv-on .tv-idle {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8%;
+  text-align: center;
+  font: 400 clamp(13px, 1.1vw, 17px)/1.7 var(--rl-font-sans);
+  color: var(--rl-dark-text);
+  background:
+    radial-gradient(circle at 80% 10%, rgba(140, 130, 255, 0.24), transparent 55%),
+    radial-gradient(circle at 15% 90%, rgba(255, 154, 31, 0.22), transparent 55%),
+    var(--rl-dark-panel);
+  border-radius: var(--tv-inner-radius);
+  pointer-events: none;
+}
+
+body.tv-on .tv-idle.hidden {
+  display: none;
+}
+
+body.tv-on .music-mini-stop {
+  display: none;
+}
+
+/* 放大隧道轉場：一圈圈光環從中心湧出（進入電視牆）或收回中心（返回水族箱） */
+.tunnel-fx {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.tunnel-rings {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 220vmax;
+  height: 220vmax;
+  margin: -110vmax 0 0 -110vmax;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(235, 252, 248, 0.55) 0, rgba(235, 252, 248, 0) 4vmax),
+    repeating-radial-gradient(circle, rgba(8, 26, 28, 0) 0 3.2vmax, rgba(196, 238, 230, 0.26) 3.2vmax 3.9vmax, rgba(8, 26, 28, 0) 3.9vmax 6.8vmax),
+    radial-gradient(circle, rgba(6, 16, 18, 0.05) 0%, rgba(6, 16, 18, 0.6) 62%, rgba(6, 16, 18, 0.85) 100%);
+  transform: scale(0.15);
+}
+
+/* 窄螢幕：單欄，影片在上（跟著捲動，見 music.js），下面依序是控制、加入歌曲、設定、清單 */
+@media (max-width: 760px) {
+  body.tv-on {
+    --mb-top: 64px;
+    --mb-vx: 12px;
+    --mb-vw: calc(100vw - 24px);
+    --mb-vh: calc((100vw - 24px) * 9 / 16);
+    --mb-vtop: var(--mb-top);
+  }
+  body.tv-on .floating-popover.music-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 12px 24px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  body.tv-on .floating-popover.music-panel::before {
+    position: fixed;
+  }
+  body.tv-on .mb-topbar,
+  body.tv-on .music-panel .music-head,
+  body.tv-on .music-panel .music-controls,
+  body.tv-on .mb-left,
+  body.tv-on .mb-songs,
+  body.tv-on .mb-center-card {
+    position: static;
+    width: auto;
+    left: auto;
+    right: auto;
+    top: auto;
+    bottom: auto;
+    flex-shrink: 0;
+  }
+  body.tv-on .mb-topbar {
+    order: 0;
+    height: calc(var(--mb-top) - 12px);
+    margin-bottom: 0;
+    position: relative;
+  }
+  body.tv-on .mb-brand-sub {
+    display: none;
+  }
+  body.tv-on .mb-scheme-label {
+    display: none;
+  }
+  body.tv-on .music-panel .mb-scheme {
+    width: 44px;
+    padding: 0;
+  }
+  body.tv-on .mb-top-actions {
+    gap: 8px;
+  }
+  /* 中間底卡改成影片的佔位 */
+  body.tv-on .mb-center-card::before {
+    display: none;
+  }
+  body.tv-on .mb-center-card {
+    order: 1;
+    height: var(--mb-vh);
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  body.tv-on .music-panel .music-head { order: 2; }
+  body.tv-on .music-panel .music-controls { order: 3; }
+  body.tv-on .mb-left { order: 4; }
+  /* 歌曲卡片維持 relative，左側光帶才會貼在卡片上，而不是整個畫面的左緣 */
+  body.tv-on .mb-songs { order: 5; min-height: 360px; position: relative; }
+}
