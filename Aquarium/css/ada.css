@@ -1233,11 +1233,9 @@ body.tv-on .floating-popover.music-panel::after {
   }
 }
 
-/* 表單元件、捲軸也跟著淺／深色 */
-body.tv-on .floating-popover.music-panel {
-  color-scheme: light;
-}
-
+/* 深色時表單元件、捲軸也換成深色。
+   淺色時不要寫 color-scheme: light：瀏覽器開了「網頁強制深色」時，
+   宣告成 light 的元素會被強制染暗，切換鈕看起來就像沒反應 */
 body.tv-on.mb-dark .floating-popover.music-panel {
   color-scheme: dark;
 }
