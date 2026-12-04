@@ -1,0 +1,26 @@
+{
+  "name": "侘寂水草裸缸 Nature Aquascape",
+  "short_name": "侘寂水草缸",
+  "description": "ADA 微距攝影賞蝦缸 — 自然水草裸缸 3D 生態模擬",
+  "start_url": "../index.html",
+  "display": "standalone",
+  "background_color": "#091513",
+  "theme_color": "#0d1f1c",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

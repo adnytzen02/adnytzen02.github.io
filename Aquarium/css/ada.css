@@ -25,11 +25,23 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* 畫面高度：手機版 Chrome／Safari 的 100vh 會把網址列、工具列蓋住的區域也算進去，
+   底部的按鈕會被推到螢幕外。支援 dvh 的瀏覽器改用「實際看得到的高度」 */
+:root {
+  --app-h: 100vh;
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --app-h: 100dvh;
+  }
+}
+
 #studioBackdropCanvas {
   position: fixed;
   inset: 0;
   width: 100vw;
-  height: 100vh;
+  height: var(--app-h);
   z-index: 0;
   pointer-events: none;
 }
@@ -38,7 +50,7 @@ html, body {
   position: relative;
   z-index: 1;
   width: 100vw;
-  height: 100vh;
+  height: var(--app-h);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -141,6 +153,14 @@ body.ui-idle .orb-dock.auto-fade-ui:hover {
   transform: translateX(-50%) translateY(0);
 }
 
+/* 觸控裝置（手機、平板）沒有滑鼠移動也沒有 hover，淡出後就找不到按鈕：底部圓鈕列一律保持顯示 */
+@media (hover: none), (pointer: coarse) {
+  body.ui-idle .orb-dock.auto-fade-ui {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
+
 /* 頂部無邊框精品攝影排版資訊列 */
 .hud-top {
   position: absolute;
@@ -162,8 +182,33 @@ body[data-light="moon"] .hud-top {
 
 .editorial-brand {
   display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.editorial-brand-copy {
+  display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.brand-crest {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(214, 176, 106, 0.32);
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.brand-crest svg {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .brand-en {
@@ -277,23 +322,51 @@ body[data-light="moon"] .hud-top {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  background: rgba(22, 32, 32, 0.36);
+  border: 1px solid rgba(242, 226, 192, 0.38);
+  background: radial-gradient(circle at 32% 24%, rgba(36, 62, 56, 0.56), rgba(14, 24, 23, 0.52));
   color: #f7faf9;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 248, 232, 0.26);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+.glass-orb svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.glass-orb .ico-sub {
+  opacity: 0.66;
+  stroke: #a5ebd0;
+  transition: opacity 0.2s ease, stroke 0.2s ease;
+}
+
+.glass-orb .ico-gold {
+  stroke: #ebd096;
+  fill: #ebd096;
+  transition: stroke 0.2s ease, fill 0.2s ease;
 }
 
 .glass-orb:hover {
   transform: translateY(-3px) scale(1.05);
-  background: rgba(22, 34, 34, 0.58);
-  border-color: rgba(255, 255, 255, 0.72);
+  background: radial-gradient(circle at 30% 22%, rgba(44, 78, 69, 0.76), rgba(14, 26, 24, 0.72));
+  border-color: rgba(235, 206, 148, 0.82);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(235, 206, 148, 0.18), inset 0 1px 0 rgba(255, 248, 232, 0.38);
+}
+
+.glass-orb:hover svg {
+  transform: scale(1.06);
+}
+
+.glass-orb:hover .ico-sub {
+  opacity: 0.95;
 }
 
 .glass-orb:active {
@@ -301,10 +374,20 @@ body[data-light="moon"] .hud-top {
 }
 
 .glass-orb.active {
-  background: rgba(255, 255, 255, 0.88);
-  color: #132220;
-  border-color: #ffffff;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+  background: linear-gradient(145deg, #fbf6ea 0%, #ead8b3 100%);
+  color: #0e1f1c;
+  border-color: #f7ebd2;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), 0 0 0 2px rgba(218, 182, 112, 0.28);
+}
+
+.glass-orb.active .ico-sub {
+  stroke: #1b6b57;
+  opacity: 0.9;
+}
+
+.glass-orb.active .ico-gold {
+  stroke: #a66a22;
+  fill: #a66a22;
 }
 
 /* 圓鈕上方極簡懸浮文字標籤 */
@@ -405,9 +488,81 @@ body[data-light="moon"] .hud-top {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5.5px;
   white-space: nowrap;
   transition: all 0.16s ease;
+}
+
+.pill-btn .btn-ico {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  opacity: 0.86;
+  display: block;
+}
+
+.pill-btn.active .btn-ico {
+  opacity: 1;
+  color: #f2d598;
+}
+
+.pill-btn.primary-pill .btn-ico {
+  color: #142b26;
+  opacity: 0.95;
+}
+
+.pill-btn.danger-text .btn-ico {
+  color: #ffb8b5;
+}
+
+/* 光溫按鈕三段動態圖示切換 */
+#lightBtn .ico-light-golden,
+#lightBtn .ico-light-moon {
+  display: none;
+}
+#lightBtn[data-light-icon="golden"] .ico-light-solar { display: none; }
+#lightBtn[data-light-icon="golden"] .ico-light-golden { display: block; }
+#lightBtn[data-light-icon="moon"] .ico-light-solar { display: none; }
+#lightBtn[data-light-icon="moon"] .ico-light-moon { display: block; }
+
+/* 音樂播放／暫停與淺深色動態 SVG 切換 */
+#musicPlayBtn .ico-pause { display: none; }
+#musicPlayBtn[data-playing="1"] .ico-play { display: none; }
+#musicPlayBtn[data-playing="1"] .ico-pause { display: block; }
+
+#musicSchemeBtn .ico-moon { display: none; }
+#musicSchemeBtn[data-scheme="dark"] .ico-sun { display: none; }
+#musicSchemeBtn[data-scheme="dark"] .ico-moon { display: block; }
+
+.mb-brand-mark svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+
+.mb-scheme-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mb-scheme-icon svg,
+.music-vol svg,
+.music-item-act svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.music-item-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body.tv-on .music-panel .pill-btn .btn-ico {
+  color: currentColor;
+  opacity: 0.92;
 }
 
 .pill-btn:hover:not(:disabled) {
@@ -692,13 +847,48 @@ body[data-light="moon"] .hud-top {
 }
 
 @media (max-width: 720px) {
+  /* 手機：標題與數據改成上下兩排，避免互相擠壓、文字被截掉 */
   .hud-top {
     top: 14px;
     left: 16px;
     right: 16px;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .editorial-brand {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .editorial-brand-copy {
+    min-width: 0;
+  }
+  .brand-en {
+    font-size: 9.5px;
+    letter-spacing: 0.18em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-zh {
+    font-size: 15px;
+    letter-spacing: 0.08em;
   }
   .editorial-stats {
-    gap: 14px;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+  /* 每項數據排成一行：SHRIMPS 10/32 */
+  .stat-unit {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .stat-k {
+    font-size: 9px;
+  }
+  .stat-unit strong {
+    font-size: 14px;
   }
   .orb-dock {
     gap: 8px;
@@ -710,6 +900,18 @@ body[data-light="moon"] .hud-top {
   .shrimp-card {
     left: 16px;
     width: 232px;
+  }
+}
+
+/* 很窄的手機（約 360px 以下）：7 顆圓鈕排不下，縮小間距與尺寸，避免左右超出畫面 */
+@media (max-width: 380px) {
+  .orb-dock {
+    gap: 4px;
+    padding: 6px 4px;
+  }
+  .glass-orb {
+    width: 38px;
+    height: 38px;
   }
 }
 
@@ -1116,7 +1318,7 @@ body.tv-on {
   --mb-vx: calc(var(--mb-cx) + 16px);
   --mb-vw: calc(var(--mb-cw) - 32px);
   /* 影片 16:9；畫面太矮時限制高度，留空間給下方的播放控制 */
-  --mb-vh: min(calc((var(--mb-cw) - 32px) * 9 / 16), calc(100vh - var(--mb-top) - var(--mb-pad) - 220px));
+  --mb-vh: min(calc((var(--mb-cw) - 32px) * 9 / 16), calc(var(--app-h) - var(--mb-top) - var(--mb-pad) - 220px));
   --mb-vtop: calc(var(--mb-top) + 16px);
 }
 

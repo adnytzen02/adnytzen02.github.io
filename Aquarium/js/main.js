@@ -1275,6 +1275,13 @@
     }
   }
 
+  function setBtnLabel(btn, text) {
+    if (!btn) return;
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = text;
+    else btn.textContent = text;
+  }
+
   function syncToggleButtons() {
     document.body.setAttribute('data-light', state.lightMode);
 
@@ -1299,27 +1306,28 @@
     }
 
     cruiseBtn.classList.toggle('active', state.cruiseOn);
-    cruiseBtn.textContent = state.cruiseOn ? '結束巡遊' : '微距巡遊';
+    setBtnLabel(cruiseBtn, state.cruiseOn ? '結束巡遊' : '微距巡遊');
 
     const theme = LIGHT_THEMES[state.lightMode] || LIGHT_THEMES.solar;
-    lightBtn.textContent = ({ solar: '光溫：日光', golden: '光溫：斜陽', moon: '光溫：夜光' })[state.lightMode] || theme.label;
+    lightBtn.setAttribute('data-light-icon', state.lightMode);
+    setBtnLabel(lightBtn, ({ solar: '光溫：日光', golden: '光溫：斜陽', moon: '光溫：夜光' })[state.lightMode] || theme.label);
 
-    surfaceBtn.textContent = state.deskMode === 'concrete' ? '檯面：清水模' : '檯面：胡桃木';
+    setBtnLabel(surfaceBtn, state.deskMode === 'concrete' ? '檯面：清水模' : '檯面：胡桃木');
 
-    flowBtn.textContent = state.flowOn ? '水流：開' : '水流：關';
+    setBtnLabel(flowBtn, state.flowOn ? '水流：開' : '水流：關');
     flowBtn.classList.toggle('active', state.flowOn);
     flowBtn.classList.toggle('muted-off', !state.flowOn);
 
-    ambienceBtn.textContent = state.ambienceOn ? '水聲：開' : '水聲：關';
+    setBtnLabel(ambienceBtn, state.ambienceOn ? '水聲：開' : '水聲：關');
     ambienceBtn.classList.toggle('active', state.ambienceOn);
     ambienceBtn.classList.toggle('muted-off', !state.ambienceOn);
 
-    soundBtn.textContent = state.soundOn ? '音效：開' : '音效：關';
+    setBtnLabel(soundBtn, state.soundOn ? '音效：開' : '音效：關');
     soundBtn.classList.toggle('active', state.soundOn);
     soundBtn.classList.toggle('muted-off', !state.soundOn);
 
     const dofLabels = ['散景：關', '散景：f/5.6', '散景：f/2.8'];
-    dofBtn.textContent = dofLabels[state.dofLevel] || dofLabels[2];
+    setBtnLabel(dofBtn, dofLabels[state.dofLevel] || dofLabels[2]);
     dofBtn.classList.toggle('active', state.dofLevel > 0);
     dofBtn.classList.toggle('muted-off', state.dofLevel === 0);
   }
@@ -1531,6 +1539,8 @@
   ]);
 
   window.addEventListener('pointermove', wakeUI, { passive: true });
+  // 觸控裝置點一下不會觸發 pointermove：按下時也喚醒介面（頂部資訊列等會重新浮現）
+  window.addEventListener('pointerdown', wakeUI, { passive: true });
   window.addEventListener('blur', () => heldKeys.clear());
   window.addEventListener('keyup', (evt) => {
     heldKeys.delete(evt.code);

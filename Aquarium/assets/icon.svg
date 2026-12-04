@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- 黑金森綠侘寂印章底色漸層 -->
+    <linearGradient id="bgSeal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0e211d"/>
+      <stop offset="50%" stop-color="#091513"/>
+      <stop offset="100%" stop-color="#050b0a"/>
+    </linearGradient>
+
+    <!-- 深山森綠水景柔光暈 -->
+    <radialGradient id="forestGlow" cx="50%" cy="40%" r="52%">
+      <stop offset="0%" stop-color="#1f5c4e" stop-opacity="0.76"/>
+      <stop offset="60%" stop-color="#0f2f29" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#07110f" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 侘寂香檳流金金屬線條漸層 -->
+    <linearGradient id="goldStroke" x1="10%" y1="6%" x2="90%" y2="94%">
+      <stop offset="0%" stop-color="#f6e4bc"/>
+      <stop offset="48%" stop-color="#d6b06a"/>
+      <stop offset="100%" stop-color="#8f6b32"/>
+    </linearGradient>
+
+    <!-- 超白玻璃翠玉至流金邊框漸層 -->
+    <linearGradient id="jadeRim" x1="12%" y1="14%" x2="88%" y2="88%">
+      <stop offset="0%" stop-color="#9cf5d5"/>
+      <stop offset="48%" stop-color="#56c79f"/>
+      <stop offset="100%" stop-color="#d8b46e"/>
+    </linearGradient>
+
+    <!-- 觀賞蝦象牙流金主體漸層 -->
+    <linearGradient id="shrimpGold" x1="18%" y1="16%" x2="85%" y2="86%">
+      <stop offset="0%" stop-color="#fcf2d9"/>
+      <stop offset="48%" stop-color="#e7c480"/>
+      <stop offset="100%" stop-color="#b68942"/>
+    </linearGradient>
+
+    <!-- 朱砂極火／紅白水晶蝦斑紋漸層 -->
+    <linearGradient id="cinnabar" x1="15%" y1="15%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#ee644e"/>
+      <stop offset="100%" stop-color="#b93324"/>
+    </linearGradient>
+
+    <!-- 遠景三尊青龍石暗翡翠剪影 -->
+    <linearGradient id="iwagumiShade" x1="25%" y1="8%" x2="75%" y2="100%">
+      <stop offset="0%" stop-color="#317c69" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#0d2520" stop-opacity="0.88"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 1. 圓角方印徽章底座 (Squircle Seal) -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bgSeal)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#forestGlow)"/>
+
+  <!-- 外圈黑金細雙線印框 -->
+  <rect x="22" y="22" width="468" height="468" rx="106" fill="none" stroke="url(#goldStroke)" stroke-width="4.2" stroke-opacity="0.82"/>
+  <rect x="36" y="36" width="440" height="440" rx="94" fill="none" stroke="#68cfa9" stroke-width="1.5" stroke-opacity="0.24"/>
+
+  <!-- 2. 無邊框超白裸缸內景（三尊青龍石剪影＋侘寂莫絲嫩枝＋流金底砂弧） -->
+  <g>
+    <!-- 左後三尊石組幾何剪影 -->
+    <path d="M114 374 L158 232 L198 288 L226 254 L264 374 Z" fill="url(#iwagumiShade)"/>
+    <path d="M114 374 L158 232 L175 374 Z" fill="#46a38a" fill-opacity="0.22"/>
+
+    <!-- 右下水草嫩枝剪影 -->
+    <path d="M306 372 C328 342, 352 310, 380 282" fill="none" stroke="#52c49b" stroke-width="5.2" stroke-linecap="round" stroke-opacity="0.48"/>
+    <path d="M342 328 C358 322, 372 324, 384 331" fill="none" stroke="#76e6be" stroke-width="3.8" stroke-linecap="round" stroke-opacity="0.42"/>
+    <path d="M356 304 C350 290, 353 275, 363 264" fill="none" stroke="#76e6be" stroke-width="3.5" stroke-linecap="round" stroke-opacity="0.38"/>
+
+    <!-- 底砂流金曲線 -->
+    <path d="M108 375 C184 358, 294 388, 404 368" fill="none" stroke="url(#goldStroke)" stroke-width="4.2" stroke-linecap="round" stroke-opacity="0.54"/>
+  </g>
+
+  <!-- 3. 水鏡彎月面波紋線與光合作用微氣泡 -->
+  <path d="M104 148 C184 134, 320 166, 408 148" fill="none" stroke="#85f2cc" stroke-width="5.2" stroke-linecap="round" stroke-opacity="0.82"/>
+  <path d="M132 163 C204 154, 282 170, 366 161" fill="none" stroke="url(#goldStroke)" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.42"/>
+
+  <!-- 光合作用氧氣珠（錯開觸鬚，維持留白呼吸感） -->
+  <circle cx="242" cy="184" r="5.5" fill="#f5e2b8" fill-opacity="0.88"/>
+  <circle cx="262" cy="168" r="3.6" fill="#8ef2cf" fill-opacity="0.82"/>
+  <circle cx="382" cy="252" r="4.2" fill="#8ef2cf" fill-opacity="0.68"/>
+
+  <!-- 4. 俐落幾何無邊框超白裸缸 U 型框體 (Open-Top Rimless Cube) -->
+  <path d="M96 112 L96 382 C96 397.5, 108.5 410, 124 410 L388 410 C403.5 410, 416 397.5, 416 382 L416 112"
+        fill="none" stroke="url(#jadeRim)" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- 5. 視覺主角：黃金比例居中之米蝦／紅白水晶蝦極簡幾何剪影（完全收納於裸缸水景內） -->
+  <g>
+    <!-- 雙長觸鬚優雅收於右上方水層內 -->
+    <path d="M318 214 C346 188, 372 178, 396 182" fill="none" stroke="url(#goldStroke)" stroke-width="4.4" stroke-linecap="round"/>
+    <path d="M315 223 C348 206, 376 206, 398 216" fill="none" stroke="url(#goldStroke)" stroke-width="3.3" stroke-linecap="round" stroke-opacity="0.82"/>
+
+    <!-- 額劍與流線頭胸甲 (Rostrum & Carapace) -->
+    <path d="M342 212 L310 216 C282 204, 250 209, 230 227 L254 256 C276 260, 298 256, 314 244 C325 235, 333 224, 342 212 Z"
+          fill="url(#shrimpGold)"/>
+    <!-- 頭胸甲朱砂紅斑 (Crystal Red Carapace Band) -->
+    <path d="M290 210 C271 209, 252 215, 238 226 L256 249 C271 251, 284 249, 294 243 C296 231, 295 219, 290 210 Z"
+          fill="url(#cinnabar)"/>
+
+    <!-- 拱背腹節 1（帶朱砂紅環帶） -->
+    <path d="M224 233 C202 247, 187 268, 182 292 L218 299 C223 282, 234 269, 248 260 Z" fill="url(#shrimpGold)"/>
+    <path d="M203 252 C193 264, 186 277, 183 292 L204 296 C207 284, 213 273, 223 264 Z" fill="url(#cinnabar)"/>
+
+    <!-- 拱背腹節 2 -->
+    <path d="M180 300 C177 316, 180 333, 188 347 L216 334 C211 323, 211 313, 216 305 Z" fill="url(#shrimpGold)"/>
+
+    <!-- 俐落扇形尾扇 (Uropods & Telson) -->
+    <path d="M191 353 L168 377 C182 382, 198 378, 209 367 L227 374 C229 360, 223 347, 216 340 Z" fill="url(#shrimpGold)"/>
+    <path d="M191 353 L176 372 C185 375, 196 372, 204 364 Z" fill="url(#cinnabar)"/>
+
+    <!-- 前小鉗腳＋步足＋翠綠羽狀泳足線條 -->
+    <path d="M302 252 L318 275 L331 271" fill="none" stroke="url(#goldStroke)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M282 257 L293 285" fill="none" stroke="url(#goldStroke)" stroke-width="4" stroke-linecap="round"/>
+    <path d="M263 261 L269 291" fill="none" stroke="url(#goldStroke)" stroke-width="3.7" stroke-linecap="round"/>
+    <path d="M235 280 L242 298 M224 301 L234 316 M220 322 L231 333" fill="none" stroke="#8ef2cf" stroke-width="3.2" stroke-linecap="round" stroke-opacity="0.8"/>
+
+    <!-- 黑金複眼點睛 -->
+    <circle cx="309" cy="226" r="5.6" fill="#081311"/>
+    <circle cx="311" cy="224" r="1.9" fill="#fcf2d9"/>
+  </g>
+</svg>

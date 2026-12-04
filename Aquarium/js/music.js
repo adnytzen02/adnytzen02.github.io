@@ -161,6 +161,13 @@
     return item.listId ? `播放清單 ${item.listId.slice(0, 10)}…` : `YouTube ${item.videoId}`;
   }
 
+  function setPillLabel(btn, text) {
+    if (!btn) return;
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = text;
+    else btn.textContent = text;
+  }
+
   // ---------- 畫面 ----------
   function render() {
     listEl.textContent = '';
@@ -193,7 +200,7 @@
       up.type = 'button';
       up.className = 'music-item-act';
       up.title = '上移';
-      up.textContent = '↑';
+      up.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7"/></svg>';
       up.disabled = i === 0;
       up.addEventListener('click', () => moveItem(i, -1));
 
@@ -201,7 +208,7 @@
       del.type = 'button';
       del.className = 'music-item-act danger';
       del.title = '從清單移除';
-      del.textContent = '×';
+      del.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
       del.addEventListener('click', () => removeItem(i));
 
       li.append(playIt, up, del);
@@ -210,9 +217,13 @@
 
     const cur = store.items[store.index];
     nowTitleEl.textContent = cur ? itemLabel(cur) : '尚未播放';
-    playBtn.textContent = isPlaying ? '❚❚' : '▶';
+    playBtn.setAttribute('data-playing', isPlaying ? '1' : '0');
+    if (!playBtn.querySelector('svg')) {
+      playBtn.textContent = isPlaying ? '❚❚' : '▶';
+    }
     playBtn.title = isPlaying ? '暫停' : '播放';
-    modeBtn.textContent = MODE_LABEL[store.mode];
+    playBtn.setAttribute('aria-label', isPlaying ? '暫停' : '播放');
+    setPillLabel(modeBtn, MODE_LABEL[store.mode]);
     const hasItems = store.items.length > 0;
     prevBtn.disabled = !hasItems;
     playBtn.disabled = !hasItems;
@@ -239,7 +250,7 @@
   // ---------- 電視牆 ----------
   function syncTvScreen() {
     if (tvBtn) {
-      tvBtn.textContent = TV_LABEL[store.tv];
+      setPillLabel(tvBtn, TV_LABEL[store.tv]);
       tvBtn.classList.toggle('active', store.tv !== 'off');
     }
     if (!tvIdle) return;
@@ -833,7 +844,11 @@
     const hint = dark ? '目前深色，按一下切換成淺色' : '目前淺色，按一下切換成深色';
     schemeBtn.title = hint;
     schemeBtn.setAttribute('aria-label', hint);
-    schemeBtn.querySelector('.mb-scheme-icon').textContent = dark ? '☾' : '☀';
+    schemeBtn.setAttribute('data-scheme', dark ? 'dark' : 'light');
+    const iconHost = schemeBtn.querySelector('.mb-scheme-icon');
+    if (iconHost && !iconHost.querySelector('svg')) {
+      iconHost.textContent = dark ? '☾' : '☀';
+    }
     schemeBtn.querySelector('.mb-scheme-label').textContent = dark ? '深色' : '淺色';
   }
   if (schemeBtn) {
