@@ -2,6 +2,17 @@
   const App = (window.AdaAquascapeApp = window.AdaAquascapeApp || {});
 
   App.STORAGE_KEY = 'ada_lush_aquascape_v3_0';
+
+  // 系統設定「減少動態」：ada3d.js 依此關掉滑鼠視差與巡遊搖擺、切換視角改成直接切過去
+  // （改系統設定時即時生效；Node 測試環境沒有 matchMedia，視為未開啟）
+  App.reducedMotion = false;
+  if (typeof window.matchMedia === 'function') {
+    const rmQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    App.reducedMotion = rmQuery.matches;
+    const onRmChange = () => { App.reducedMotion = rmQuery.matches; };
+    if (rmQuery.addEventListener) rmQuery.addEventListener('change', onRmChange);
+    else if (rmQuery.addListener) rmQuery.addListener(onRmChange);
+  }
   // 舊版存檔鍵：讀檔時若新鍵無資料，會自動沿用並搬移到新鍵
   App.LEGACY_STORAGE_KEYS = ['ada_lush_aquascape_v3_4_0'];
   App.MAX_SHRIMPS = 32;
@@ -39,6 +50,16 @@
       toast: '已切換為《黑岩山谷》：左右兩座層理黑岩山夾出中央草谷，後景紅橙有莖草、前景碎石灘',
       resetTitle: '重新翻缸為《黑岩山谷》初始構圖？',
       resetDesc: '將恢復「左右層理黑岩山 + 中央綠草山谷 + 後景紅橙有莖草 + 前景碎石灘」初始構圖與初始觀賞蝦。'
+    },
+    blank: {
+      id: 'blank',
+      en: 'NATURE AQUARIUM · BLANK CANVAS',
+      zh: '空白缸 · 自由造景',
+      shortName: '空白缸',
+      nextTip: '切換構圖：① 深山溪谷',
+      toast: '已切換為《空白缸》：只有平整的底床，石頭、流木、水草都由你決定',
+      resetTitle: '重新翻缸為《空白缸》？',
+      resetDesc: '將清空所有石頭、流木與水草，只留下平整的底床與初始觀賞蝦。'
     }
   };
 
@@ -367,6 +388,9 @@
     cruiseOn: false,
     lightMode: 'solar',
     deskMode: 'walnut',
+    // 缸型：'smart' 智能缸（ABS 底座、上蓋與前緣螢幕、缸外過濾器、自動餵食器）| 'rimless' 無框裸缸
+    tankStyle: 'smart',
+    lidRoom: 0, // 智能缸上蓋在缸頂上方預留的高度（syncTankMetrics 計算）
     flowOn: true,
     soundOn: true,
     ambienceOn: true,
@@ -413,7 +437,9 @@
     const padX = Math.max(44, Math.min(135, w * 0.088));
     state.tankLeft = padX;
     state.tankRight = w - padX;
-    state.tankTop = Math.max(46, h * 0.105);
+    // 智能缸：缸頂往下讓出上蓋的高度（畫面取景不變，上蓋才不會被頂部資訊列蓋住）
+    state.lidRoom = state.tankStyle === 'smart' ? Math.round(Math.max(40, Math.min(68, h * 0.072))) : 0;
+    state.tankTop = Math.max(46, h * 0.105) + state.lidRoom;
     state.tankBottom = Math.min(h - 52, h * 0.855);
 
     const tw = Math.max(240, state.tankRight - state.tankLeft);
@@ -433,6 +459,9 @@
     if (state.layoutStyle === 'blackrock') {
       return tl + tw * 0.505;
     }
+    if (state.layoutStyle === 'blank') {
+      return tl + tw * 0.5;
+    }
     const hz = Math.max(80, state.halfDepth || 220);
     const zNorm = Math.max(-1, Math.min(1, z / hz));
     const curve = 0.512 - zNorm * 0.062 + Math.sin(zNorm * 2.65 + 0.3) * 0.042;
@@ -441,7 +470,7 @@
 
   App.getSandMix = function getSandMix(x, z = 0) {
     // 《青龍石山岳（Iwagumi）》全缸為連綿不絕的黑土綠地毯草原，不鋪設白砂河道
-    if (state.layoutStyle === 'iwagumi') {
+    if (state.layoutStyle === 'iwagumi' || state.layoutStyle === 'blank') {
       return 0.0;
     }
     if (state.layoutStyle === 'blackrock') {
@@ -495,6 +524,13 @@
 
       const baseFloor = tb - th * 0.046;
       return baseFloor - mainHill - subHill - gentleRearSlope - meadowRoll;
+    }
+
+    if (state.layoutStyle === 'blank') {
+      // 《空白缸》：平整底床，往後微微升高（前低後高的基本鋪法），加一點自然起伏
+      const rearRiseB = Math.pow(rearFactor, 1.2) * (th * 0.09);
+      const rollB = Math.sin(nx * Math.PI * 2.6 + zNorm * 1.9) * (th * 0.006);
+      return tb - th * 0.05 - rearRiseB - rollB;
     }
 
     if (state.layoutStyle === 'blackrock') {
@@ -596,10 +632,17 @@
       const rz = baseRz * 1.14;
       const peakH = rock.ry * (isIwagumi ? 1.50 : 1.38);
       const tiltShiftX = -Math.sin(rock.tilt || 0) * rock.ry * 0.26;
+      // 換到石頭的局部座標（石頭可水平旋轉）
+      const cR = rock.cosR ?? 1, sR = rock.sinR ?? 0;
+      const wdx = x - rock.x, wdz = z - rkz;
+      const lx = wdx * cR - wdz * sR;
+      const lz = wdx * sR + wdz * cR;
+      const reach = Math.max(rx, rz) + rock.rx * 0.6 + 8;
+      if (wdx * wdx + wdz * wdz > reach * reach) continue;
 
-      const dz = rkz - z;
+      const dz = -lz;
       if (Math.abs(dz) < rz) {
-        const dx = x - (rock.x + tiltShiftX);
+        const dx = lx - tiltShiftX;
         if (Math.abs(dx) < rx) {
           const radial2 = (dx * dx) / (rx * rx) + (dz * dz) / (rz * rz);
           if (radial2 < 1.0) {
@@ -609,15 +652,13 @@
         }
       }
 
-      // Iwagumi 主副三尊石的側翼岩脊副峰棲高
-      if (isIwagumi && i < 3) {
+      // 主副三尊石的側翼岩脊副峰棲高（以 flank 屬性判斷，刪掉其他石頭也不會移位）
+      if (rock.flank) {
         const sideSign = (rock.tilt || 0) >= 0 ? -1 : 1;
-        const fx = rock.x + sideSign * rock.rx * 0.38;
-        const fz = rkz + 6;
         const frx = rock.rx * 0.62;
         const frz = Math.min(rock.rx, rock.ry) * 0.60;
         const fPeak = rock.ry * 0.52;
-        const fdx = x - fx, fdz = fz - z;
+        const fdx = lx - sideSign * rock.rx * 0.38, fdz = 6 - lz;
         const fr2 = (fdx * fdx) / (frx * frx) + (fdz * fdz) / (frz * frz);
         if (fr2 < 1.0) {
           const flankTop = (rock.y + rock.ry * 0.14) - Math.sqrt(Math.max(0, 1 - fr2)) * fPeak;
@@ -630,12 +671,15 @@
     for (let di = 0; di < decs.length; di++) {
       const d = decs[di];
       if (d.type === 'shell' || d.type === 'seiryu') {
-        const dz = App.getDecorZ(d) - z;
         const sc = d.scale || 1.0;
         const rx = (d.type === 'seiryu' ? 35 : 27) * sc;
         const rz = (d.type === 'seiryu' ? 26 : 19) * sc;
+        // 造景石可水平旋轉：換到石頭的局部座標
+        const wdx = x - d.x, wdz = z - App.getDecorZ(d);
+        const cD = Math.cos(d.rot || 0), sD = Math.sin(d.rot || 0);
+        const dx = wdx * cD - wdz * sD;
+        const dz = -(wdx * sD + wdz * cD);
         if (Math.abs(dz) > rz) continue;
-        const dx = x - d.x;
         if (Math.abs(dx) < rx) {
           const r2 = (dx * dx) / (rx * rx) + (dz * dz) / (rz * rz);
           if (r2 < 1.0) {
@@ -1028,9 +1072,12 @@
       x,
       y,
       z,
-      scale: Math.max(0.68, Math.min(1.48, opts.scale || (0.94 + Math.random() * 0.18))),
+      scale: Math.max(0.68, Math.min(1.48, (typeof opts.scale === 'number' && isFinite(opts.scale)) ? opts.scale : (0.94 + Math.random() * 0.18))),
       flip: opts.flip === -1 ? -1 : 1,
-      seed: typeof opts.seed === 'number' ? opts.seed : (Math.random() * 100),
+      // 水平旋轉（弧度）與高度倍率（只有水草叢會用到；1 = 原始高度）
+      rot: typeof opts.rot === 'number' && isFinite(opts.rot) ? opts.rot : 0,
+      h: typeof opts.h === 'number' && isFinite(opts.h) ? Math.max(0.5, Math.min(1.8, opts.h)) : 1,
+      seed: typeof opts.seed === 'number' && isFinite(opts.seed) ? opts.seed : (Math.random() * 100),
       settleY: 0,
       settleVy: 0,
       tiltX: 0,
@@ -1045,6 +1092,9 @@
     const tl = state.tankLeft;
     const tw = state.tankRight - state.tankLeft;
     const hz = state.halfDepth || 220;
+
+    // 空白缸：沒有預設造景，全部由使用者自己放
+    if (style === 'blank') return;
 
     if (style === 'iwagumi') {
       // ②《青龍石山岳（Iwagumi）》：徹底零沉木！以青龍添石、聖誕莫絲雲、鮮亮鹿角苔草球與纖細牛毛氈襯托微縮寶石米蝦
@@ -1086,231 +1136,460 @@
     );
   };
 
-  // 依據 state.layoutStyle 建構對應的大師級深缸前中後三景硬景觀與水草群落
-  App.buildAquascapeData = function buildAquascapeData() {
-    App.syncTankMetrics();
+  // =========================================================
+  // 自由造景：造景資料（state.scape）是主景的唯一資料來源
+  //   - 位置、尺寸都存成「缸寬／缸高／半缸深」的比例，視窗縮放後重新產生也不會遺失編輯
+  //   - 每件主景（石頭、黑岩、大流木、有莖草叢、細葉草叢）都有 id、rot（水平旋轉）、s（縮放）
+  //   - buildAquascapeData()：造景資料 → 實際物件（state.rocks 等）→ 重新產生碎石、草毯、附生草
+  // 旋轉方向與 three.js 的 rotation.y 相同：
+  //   世界 = 中心 + (lx·cos + lz·sin, −lx·sin + lz·cos)；局部 = (dx·cos − dz·sin, dx·sin + dz·cos)
+  // =========================================================
+  App.SCAPE_BASES = ['valley', 'iwagumi', 'blackrock', 'blank'];
+
+  // 局部座標（相對物件中心、未旋轉）轉成世界座標；out 重複使用，避免熱路徑配置
+  App.rotateOffset = function rotateOffset(lx, lz, cosR, sinR, out) {
+    out.x = lx * cosR + lz * sinR;
+    out.z = -lx * sinR + lz * cosR;
+    return out;
+  };
+  const _rotTmp = { x: 0, z: 0 };
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const round3 = (v) => Math.round(v * 1000) / 1000;
+
+  // ---------- 範本：四種地基的初始主景（全部用比例表示） ----------
+  function templateScape(base) {
+    const sc = { v: 2, base, nextId: 1, rocks: [], woods: [], stems: [], grass: [] };
+    const nid = (p) => `${p}${sc.nextId++}`;
+    const stone = (x, z, rx, ry, tilt, moss, extra = {}) => sc.rocks.push({
+      id: nid('r'), k: 'stone', x, z, rx, ry, tilt, moss, rot: 0, s: 1, seed: sc.rocks.length, ...extra
+    });
+    const stem = (x, z, n, h, pal) => sc.stems.push({ id: nid('p'), x, z, n, h, pal, s: 1 });
+    const grass = (kind, x, z, n, h) => sc.grass.push({ id: nid('g'), kind, x, z, n, h, s: 1 });
+
+    if (base === 'iwagumi') {
+      stone(0.39, -0.18, 0.118, 0.258,  0.38, true, { flank: true });
+      stone(0.64, -0.26, 0.095, 0.192, -0.32, true, { flank: true });
+      stone(0.23, -0.32, 0.078, 0.146,  0.28, true, { flank: true });
+      stone(0.49, -0.52, 0.068, 0.118,  0.22, true);
+      stone(0.31,  0.14, 0.064, 0.098,  0.24, true);
+      stone(0.47,  0.10, 0.056, 0.088,  0.18, false);
+      stone(0.58,  0.20, 0.054, 0.080, -0.20, false);
+      stone(0.75, -0.04, 0.062, 0.094, -0.24, true);
+      stone(0.16,  0.46, 0.045, 0.060,  0.16, true);
+      stone(0.68,  0.52, 0.040, 0.052, -0.18, true);
+      stone(0.84,  0.40, 0.042, 0.054, -0.15, true);
+      grass('hair', 0.10, -0.80, 8, 0.28);
+      grass('hair', 0.28, -0.84, 7, 0.24);
+      grass('hair', 0.52, -0.86, 8, 0.25);
+      grass('hair', 0.74, -0.84, 7, 0.24);
+      grass('hair', 0.90, -0.80, 8, 0.28);
+      return sc;
+    }
+
+    if (base === 'blackrock') {
+      let ri = 0;
+      const bRock = (x, z, w, h, d, opt = {}) => {
+        const idx = ri++;
+        sc.rocks.push({
+          id: nid('r'), k: 'black', x, z, w, h, d,
+          rot: opt.rot ?? ((idx * 1.37) % 1 - 0.5) * 0.9,
+          s: 1,
+          taper: opt.taper ?? 0.7,
+          peakX: opt.peakX ?? 0,
+          dip: opt.dip ?? 0.08,
+          layers: opt.layers ?? Math.max(4, Math.round(h * 22)),
+          jag: opt.jag ?? 0.8,
+          moss: Boolean(opt.moss),
+          seed: 1000 + idx * 37
+        });
+      };
+      // 左岩山（主山，峰頂偏左後方）
+      bRock(0.20, -0.22, 0.17, 0.50, 0.30, { taper: 0.82, peakX: 0.12, dip: 0.10, moss: true });
+      bRock(0.09, -0.34, 0.12, 0.40, 0.26, { taper: 0.75, peakX: 0.18, dip: 0.12 });
+      bRock(0.31, -0.08, 0.13, 0.34, 0.26, { taper: 0.72, peakX: -0.20, dip: -0.08, moss: true });
+      bRock(0.07, -0.62, 0.10, 0.36, 0.22, { taper: 0.7, peakX: 0.15 });
+      bRock(0.08, 0.04, 0.12, 0.28, 0.24, { taper: 0.6, peakX: 0.10, moss: true });
+      bRock(0.25, 0.16, 0.15, 0.24, 0.26, { taper: 0.5, peakX: -0.05, dip: 0.05 });
+      bRock(0.40, 0.06, 0.10, 0.20, 0.20, { taper: 0.62, peakX: -0.22, dip: -0.10, moss: true });
+      bRock(0.15, 0.34, 0.12, 0.15, 0.22, { taper: 0.45, peakX: 0.05 });
+      bRock(0.34, 0.30, 0.09, 0.11, 0.18, { taper: 0.5, peakX: -0.1 });
+      bRock(0.45, 0.24, 0.055, 0.07, 0.12, { taper: 0.5 });
+      // 右岩山（副山，較矮、峰頂偏右）
+      bRock(0.77, -0.28, 0.14, 0.40, 0.28, { taper: 0.82, peakX: -0.14, dip: -0.10, moss: true });
+      bRock(0.66, -0.10, 0.12, 0.29, 0.24, { taper: 0.7, peakX: 0.18, dip: 0.08 });
+      bRock(0.89, -0.12, 0.12, 0.33, 0.24, { taper: 0.75, peakX: -0.12, moss: true });
+      bRock(0.96, -0.55, 0.08, 0.30, 0.20, { taper: 0.7, peakX: -0.1 });
+      bRock(0.74, 0.14, 0.14, 0.22, 0.26, { taper: 0.5, peakX: 0.05, moss: true });
+      bRock(0.60, 0.20, 0.09, 0.14, 0.18, { taper: 0.6, peakX: 0.2, dip: 0.1 });
+      bRock(0.91, 0.24, 0.11, 0.19, 0.22, { taper: 0.55, peakX: -0.1 });
+      bRock(0.82, 0.40, 0.09, 0.11, 0.18, { taper: 0.45 });
+      bRock(0.56, 0.36, 0.05, 0.06, 0.10, { taper: 0.5 });
+      // 前景碎石灘上的小岩塊
+      bRock(0.06, 0.58, 0.05, 0.06, 0.11, { taper: 0.55 });
+      bRock(0.27, 0.62, 0.035, 0.04, 0.08, { taper: 0.5 });
+      bRock(0.69, 0.60, 0.04, 0.045, 0.09, { taper: 0.5 });
+      bRock(0.95, 0.60, 0.045, 0.05, 0.10, { taper: 0.55 });
+      // 後景：左側紅橙、右側紅橙＋黃綠有莖草（被岩山遮住下半，只露出上段）
+      stem(0.06, -0.86, 12, 0.58, 'green');
+      stem(0.14, -0.80, 13, 0.62, 'orange');
+      stem(0.23, -0.84, 14, 0.66, 'red');
+      stem(0.32, -0.78, 12, 0.56, 'orange');
+      stem(0.40, -0.86, 9, 0.34, 'green');
+      stem(0.62, -0.84, 10, 0.38, 'green');
+      stem(0.70, -0.80, 13, 0.56, 'red');
+      stem(0.78, -0.86, 13, 0.60, 'orange');
+      stem(0.87, -0.80, 12, 0.54, 'green');
+      stem(0.94, -0.88, 11, 0.52, 'red');
+      // 左岩山與草谷交界、右岩山後側的細長黃綠草帶
+      grass('band', 0.36, -0.40, 9, 0.22);
+      grass('band', 0.44, -0.60, 8, 0.20);
+      grass('band', 0.86, -0.42, 9, 0.24);
+      return sc;
+    }
+
+    if (base === 'blank') {
+      // 空白缸：只有底床，從零開始造景
+      return sc;
+    }
+
+    // ①《深山溪谷》
+    stone(0.33, -0.18, 0.084, 0.128,  0.34, true);
+    stone(0.22,  0.18, 0.060, 0.086,  0.22, true);
+    stone(0.39,  0.34, 0.044, 0.058,  0.16, false);
+    stone(0.16,  0.52, 0.042, 0.052,  0.18, true);
+    stone(0.65, -0.22, 0.076, 0.112, -0.32, true);
+    stone(0.79,  0.14, 0.058, 0.080, -0.20, true);
+    stone(0.59,  0.28, 0.040, 0.052, -0.15, false);
+    stone(0.83,  0.48, 0.042, 0.054, -0.18, true);
+    // 後景兩顆石頭上附生小榕（附生草跟著石頭移動）
+    stone(0.49, -0.74, 0.046, 0.070,  0.26, true, { epi: [{ dx: -0.01, dz: 0.04, kind: 'buce', scale: 0.85 }] });
+    stone(0.62, -0.78, 0.042, 0.064, -0.24, true, { epi: [{ dx: 0.01, dz: 0.06, kind: 'buce', scale: 0.84 }] });
+    // 兩側高聳破水流木；附生的榕與水榕以相對位置記錄，流木移動、旋轉時一起跟著走
+    sc.woods.push({
+      id: nid('w'), side: 'left', x: 0.24, z: -0.16, rot: 0, s: 1,
+      epi: [
+        { dx: 0.06, dz: 0.08, kind: 'anubias', scale: 1.08 },
+        { dx: 0.12, dz: 0.26, kind: 'buce', scale: 0.95 },
+        { dx: -0.04, dz: 0.02, kind: 'anubias', scale: 1.12 },
+        { dx: 0.02, dz: 0.42, kind: 'buce', scale: 0.92 }
+      ]
+    });
+    sc.woods.push({
+      id: nid('w'), side: 'right', x: 0.76, z: -0.22, rot: 0, s: 1,
+      epi: [
+        { dx: -0.14, dz: 0.10, kind: 'anubias', scale: 1.05 },
+        { dx: -0.08, dz: 0.30, kind: 'buce', scale: 0.98 },
+        { dx: 0.01, dz: 0.12, kind: 'anubias', scale: 1.08 },
+        { dx: -0.04, dz: 0.46, kind: 'buce', scale: 0.90 }
+      ]
+    });
+    stem(0.08, -0.82, 13, 0.56, 'green');
+    stem(0.14, -0.62, 12, 0.48, 'green');
+    stem(0.19, -0.80, 13, 0.52, 'green');
+    stem(0.25, -0.68, 14, 0.47, 'red');
+    stem(0.31, -0.52, 11, 0.39, 'orange');
+    stem(0.35, -0.76, 12, 0.42, 'red');
+    stem(0.41, -0.82, 9, 0.26, 'green');
+    stem(0.65, -0.80, 10, 0.28, 'orange');
+    stem(0.69, -0.54, 11, 0.37, 'orange');
+    stem(0.74, -0.70, 14, 0.42, 'red');
+    stem(0.80, -0.82, 13, 0.48, 'red');
+    stem(0.85, -0.62, 12, 0.45, 'green');
+    stem(0.91, -0.82, 13, 0.53, 'green');
+    grass('ribbon', 0.06, -0.74, 8, 0.52);
+    grass('ribbon', 0.14, -0.48, 7, 0.42);
+    grass('ribbon', 0.86, -0.48, 7, 0.42);
+    grass('ribbon', 0.94, -0.74, 8, 0.50);
+    return sc;
+  }
+  App.templateScape = templateScape;
+
+  // 三種細葉草叢的排列參數（間距、前後錯落、葉寬、離地高度）
+  const GRASS_KIND = {
+    hair:   { gap: 7.5, zJit: 10, w0: 3.8, wStep: 1.1, lift: 4, phaseK: 1.1, phaseI: 0.62 },
+    band:   { gap: 6.5, zJit: 9,  w0: 3.6, wStep: 1.0, lift: 4, phaseK: 1.3, phaseI: 0.58 },
+    ribbon: { gap: 8.0, zJit: 12, w0: 5.2, wStep: 1.6, lift: 5, phaseK: 1.1, phaseI: 0.62 }
+  };
+  App.GRASS_KIND = GRASS_KIND;
+  App.STEM_PALETTES = ['green', 'red', 'orange'];
+
+  // ---------- 造景資料 → 實際物件 ----------
+  // 每個函式回傳一個新的物件（像素單位）；拖曳時用 Object.assign 更新既有物件即可
+  App.materializeRock = function materializeRock(sp) {
     const tl = state.tankLeft;
     const tw = state.tankRight - state.tankLeft;
     const th = state.tankBottom - state.tankTop;
     const hz = state.halfDepth || 220;
-
-    const rPos = (nx, zNorm, rxRatio, ryRatio, tilt, moss) => {
-      const x = tl + tw * nx;
-      const z = zNorm * hz;
-      const rx = Math.min(135, tw * rxRatio);
-      const ry = Math.min(148, th * ryRatio);
-      return {
-        x,
-        z,
-        y: App.getSubstrateY(x, z) + 8,
-        rx,
-        ry,
-        rz: Math.min(rx * 0.92, hz * 0.48),
-        tilt,
-        moss
+    const hzLim = hz - 6;
+    const x = tl + tw * sp.x;
+    const z = clamp(sp.z * hz, -hzLim, hzLim);
+    const s = sp.s || 1;
+    const rot = sp.rot || 0;
+    if (sp.k === 'black') {
+      const W = tw * sp.w * s;
+      const H = th * sp.h * s;
+      const D = hz * 2 * sp.d * s;
+      // 底座埋到足跡內最低的地面以下，避免任何一角浮空
+      let lowest = -Infinity;
+      for (let k = 0; k < 9; k++) {
+        const sx = k === 0 ? 0 : Math.cos(k * 0.785) * W * 0.42;
+        const sz = k === 0 ? 0 : Math.sin(k * 0.785) * D * 0.42;
+        App.rotateOffset(sx, sz, Math.cos(rot), Math.sin(rot), _rotTmp);
+        lowest = Math.max(lowest, App.getSubstrateY(x + _rotTmp.x, clamp(z + _rotTmp.z, -hz, hz)));
+      }
+      const baseY = lowest + 2.5 + H * 0.02;
+      const rk = {
+        id: sp.id,
+        kind: 'black',
+        idx: sp.seed,
+        seed: sp.seed,
+        x, z, W, H, D,
+        baseY,
+        rot,
+        cosR: Math.cos(rot),
+        sinR: Math.sin(rot),
+        taper: sp.taper,
+        peakX: sp.peakX,
+        dip: sp.dip,
+        layers: sp.layers,
+        jag: sp.jag,
+        moss: Boolean(sp.moss),
+        // 既有程式（落腳、碰撞、擺放避讓）使用的橢球近似
+        y: baseY - H * 0.45,
+        rx: W * 0.42,
+        ry: H * 0.5,
+        rz: D * 0.42,
+        tilt: 0,
+        s
       };
+      // 實際形狀的高度場（落腳高度、碰撞、擺放避讓都以它為準；依形狀參數快取）
+      if (App.BlackRock) {
+        const data = App.BlackRock.getRockData(rk);
+        rk.field = data.field;
+        rk.boundR = data.field.maxRim;
+      }
+      return rk;
+    }
+    const rx = Math.min(135, tw * sp.rx) * s;
+    const ry = Math.min(148, th * sp.ry) * s;
+    return {
+      id: sp.id,
+      kind: 'stone',
+      x,
+      z,
+      y: App.getSubstrateY(x, z) + 8,
+      rx,
+      ry,
+      rz: Math.min(rx * 0.92, hz * 0.48 * s),
+      tilt: sp.tilt || 0,
+      moss: Boolean(sp.moss),
+      flank: Boolean(sp.flank),
+      lava: Boolean(sp.lava), // 火山石（只換外觀，碰撞與青龍石相同）
+      seed: sp.seed || 0,
+      rot,
+      cosR: Math.cos(rot),
+      sinR: Math.sin(rot),
+      s
     };
+  };
 
-    // =========================================================
-    // 分支 A：② 凸型／草原構圖《青龍石山岳（Iwagumi）》
-    // =========================================================
-    if (state.layoutStyle === 'iwagumi') {
-      // 1. 壯闊十一石三尊青龍石山岳群峰（在厚實深缸中拉開前、中、後三層立體山脈稜線！）
-      state.rocks = [
-        // 親石 Oyaishi（主峰：坐鎮中景黃金分割點，向右上方 22° 氣勢磅礴斜指天際）
-        rPos(0.39, -0.18, 0.118, 0.258,  0.38, true),
-        // 副石 Fukuishi（右翼次高峰：前後錯落呼應主峰）
-        rPos(0.64, -0.26, 0.095, 0.192, -0.32, true),
-        // 左嶺肩峰与遠景後嶺（撐起山脈前後厚度）
-        rPos(0.23, -0.32, 0.078, 0.146,  0.28, true),
-        rPos(0.49, -0.52, 0.068, 0.118,  0.22, true),
-        // 中前景添石群 Soeishi（穩固主副峰根部的不等邊三角形護石）
-        rPos(0.31,  0.14, 0.064, 0.098,  0.24, true),
-        rPos(0.47,  0.10, 0.056, 0.088,  0.18, false),
-        rPos(0.58,  0.20, 0.054, 0.080, -0.20, false),
-        rPos(0.75, -0.04, 0.062, 0.094, -0.24, true),
-        // 前景草原捨石 Suteishi（半隱沒於寬闊前景迷你矮珍珠綠地毯中的點綴山石）
-        rPos(0.16,  0.46, 0.045, 0.060,  0.16, true),
-        rPos(0.68,  0.52, 0.040, 0.052, -0.18, true),
-        rPos(0.84,  0.40, 0.042, 0.054, -0.15, true)
-      ];
+  App.materializeWood = function materializeWood(sp) {
+    const tl = state.tankLeft;
+    const tw = state.tankRight - state.tankLeft;
+    const hz = state.halfDepth || 220;
+    const x = tl + tw * sp.x;
+    const z = clamp(sp.z * hz, -(hz - 20), hz - 20);
+    const baseScale = sp.side === 'left'
+      ? Math.min(1.22, Math.max(0.82, tw / 920))
+      : Math.min(1.16, Math.max(0.78, tw / 940));
+    const rot = sp.rot || 0;
+    return {
+      id: sp.id,
+      side: sp.side === 'right' ? 'right' : 'left',
+      x,
+      z,
+      y: App.getSubstrateY(x, z) + 6,
+      scale: baseScale * (sp.s || 1),
+      rot,
+      cosR: Math.cos(rot),
+      sinR: Math.sin(rot),
+      s: sp.s || 1
+    };
+  };
 
-      // 2. 徹底移除沉木與大型闊葉附生草、移除後景雜色紅草，展現純粹青龍石與綠地毯！
-      state.valleyWoods = [];
-      state.stemClusters = [];
-      state.epiphytes = [];
+  App.materializeStem = function materializeStem(sp) {
+    const tl = state.tankLeft;
+    const tw = state.tankRight - state.tankLeft;
+    const th = state.tankBottom - state.tankTop;
+    const hz = state.halfDepth || 220;
+    return {
+      id: sp.id,
+      x: tl + tw * sp.x,
+      z: clamp(sp.z * hz, -(hz - 12), hz - 12),
+      count: Math.max(3, Math.min(24, Math.round(sp.n))),
+      maxH: th * sp.h,
+      palette: App.STEM_PALETTES.includes(sp.pal) ? sp.pal : 'green'
+    };
+  };
 
-      // 3. 青龍石山腳散落的自然風化碎青龍石礫
-      state.pebbles = [];
-      for (let i = 0; i < 110; i++) {
-        const anchorRock = state.rocks[i % state.rocks.length];
-        const ang = i * 2.39996;
-        const dist = anchorRock.rx * (0.65 + ((i * 19) % 60) / 100);
-        const distZ = (anchorRock.rz || 55) * (0.65 + ((i * 23) % 65) / 100);
-        const px = Math.max(tl + 18, Math.min(state.tankRight - 18, anchorRock.x + Math.cos(ang) * dist));
-        const pz = Math.max(-hz + 18, Math.min(hz - 18, anchorRock.z + Math.sin(ang) * distZ));
-        const py = App.getSubstrateY(px, pz) + 0.8;
-        state.pebbles.push({
-          x: px,
-          y: py,
-          z: pz,
-          rx: 2.6 + (i % 4) * 1.7,
-          ry: 1.5 + (i % 3) * 0.95,
-          rot: Math.sin(i * 3.7) * 0.9,
-          color: i % 2 === 0 ? 0x677275 : 0x828d90
+  App.materializeGrass = function materializeGrass(sp) {
+    const tl = state.tankLeft;
+    const tw = state.tankRight - state.tankLeft;
+    const th = state.tankBottom - state.tankTop;
+    const hz = state.halfDepth || 220;
+    return {
+      id: sp.id,
+      kind: GRASS_KIND[sp.kind] ? sp.kind : 'hair',
+      x: tl + tw * sp.x,
+      z: clamp(sp.z * hz, -(hz - 12), hz - 12),
+      count: Math.max(3, Math.min(20, Math.round(sp.n))),
+      maxH: th * sp.h
+    };
+  };
+
+  // 確認造景資料格式正確；不正確的項目直接略過（分享連結、舊存檔都會經過這裡）
+  App.sanitizeScape = function sanitizeScape(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const base = App.SCAPE_BASES.includes(raw.base) ? raw.base : null;
+    if (!base) return null;
+    const num = (v, a, b, d) => (typeof v === 'number' && isFinite(v) ? clamp(v, a, b) : d);
+    const id = (v, p, i) => (typeof v === 'string' && /^[a-z]\d{1,6}$/.test(v) ? v : `${p}${900 + i}`);
+    const out = { v: 2, base, nextId: 1, rocks: [], woods: [], stems: [], grass: [] };
+    const seen = new Set();
+    const uniq = (v, p, i) => { let k = id(v, p, i); while (seen.has(k)) k = `${p}${900 + (++i)}`; seen.add(k); return k; };
+    const epiList = (arr) => (Array.isArray(arr) ? arr.slice(0, 6).map((e) => ({
+      dx: num(e && e.dx, -0.5, 0.5, 0), dz: num(e && e.dz, -1, 1, 0),
+      kind: e && e.kind === 'anubias' ? 'anubias' : 'buce', scale: num(e && e.scale, 0.5, 1.6, 1)
+    })) : undefined);
+    (Array.isArray(raw.rocks) ? raw.rocks : []).slice(0, App.MAX_HARDSCAPE_ROCKS).forEach((r, i) => {
+      if (!r || (r.k !== 'stone' && r.k !== 'black')) return;
+      const common = {
+        id: uniq(r.id, 'r', i), k: r.k,
+        x: num(r.x, 0.02, 0.98, 0.5), z: num(r.z, -0.98, 0.98, 0),
+        rot: num(r.rot, -Math.PI * 4, Math.PI * 4, 0), s: num(r.s, 0.5, 1.8, 1),
+        moss: Boolean(r.moss), seed: num(r.seed, 0, 99999, i)
+      };
+      if (r.k === 'black') {
+        out.rocks.push({
+          ...common,
+          w: num(r.w, 0.02, 0.3, 0.1), h: num(r.h, 0.02, 0.7, 0.2), d: num(r.d, 0.04, 0.4, 0.2),
+          taper: num(r.taper, 0.2, 1, 0.7), peakX: num(r.peakX, -0.4, 0.4, 0), dip: num(r.dip, -0.3, 0.3, 0.08),
+          layers: Math.round(num(r.layers, 3, 20, 6)), jag: num(r.jag, 0, 1.5, 0.8)
+        });
+      } else {
+        const e = epiList(r.epi);
+        out.rocks.push({
+          ...common,
+          rx: num(r.rx, 0.02, 0.2, 0.06), ry: num(r.ry, 0.02, 0.35, 0.1), tilt: num(r.tilt, -0.8, 0.8, 0),
+          flank: Boolean(r.flank), ...(r.lava === true ? { lava: true } : {}), ...(e ? { epi: e } : {})
         });
       }
-
-      // 4. 全缸深邃草原滿鋪 1,320 簇一望無際的「迷你矮珍珠綠地毯 (Full Meadow Monte Carlo Carpet)」！
-      state.carpetTufts = [];
-      const cols = 44;
-      const rows = 30;
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const idx = r * cols + c;
-          const jx = Math.sin(idx * 12.9898) * 0.42;
-          const jz = Math.cos(idx * 78.233) * 0.42;
-          const nx = (c + 0.5 + jx) / cols;
-          const nz = (r + 0.5 + jz) / rows;
-          const px = tl + 14 + nx * (tw - 28);
-          const pz = (-hz + 14) + nz * (state.tankDepth - 28);
-          const py = App.getSubstrateY(px, pz);
-          state.carpetTufts.push({
-            x: px,
-            y: py,
-            z: pz,
-            scale: 1.05 + (idx % 5) * 0.15,
-            rot: (idx * 1.7) % (Math.PI * 2),
-            shade: idx % 4
-          });
-        }
-      }
-
-      // 5. 山脊遠景輕柔搖曳的矮牛毛氈草帶（貼近深缸後景玻璃，不遮擋青龍主峰天際線）
-      state.plants = [];
-      const hairgrassClusters = [
-        { x: tl + tw * 0.10, z: -hz * 0.80, count: 8, maxH: th * 0.28 },
-        { x: tl + tw * 0.28, z: -hz * 0.84, count: 7, maxH: th * 0.24 },
-        { x: tl + tw * 0.52, z: -hz * 0.86, count: 8, maxH: th * 0.25 },
-        { x: tl + tw * 0.74, z: -hz * 0.84, count: 7, maxH: th * 0.24 },
-        { x: tl + tw * 0.90, z: -hz * 0.80, count: 8, maxH: th * 0.28 }
-      ];
-      hairgrassClusters.forEach((cluster, ci) => {
-        for (let i = 0; i < cluster.count; i++) {
-          const bx = cluster.x + (i - cluster.count / 2) * 7.5;
-          const bz = cluster.z + ((i % 3) - 1) * 10;
-          state.plants.push({
-            x: bx,
-            y: App.getSubstrateY(bx, bz) + 4,
-            z: bz,
-            height: cluster.maxH * (0.68 + ((i * 37 + ci * 13) % 32) / 100),
-            width: 3.8 + (i % 3) * 1.1,
-            phase: ci * 1.1 + i * 0.62
-          });
-        }
+    });
+    (Array.isArray(raw.woods) ? raw.woods : []).slice(0, App.MAX_HERO_WOODS).forEach((w, i) => {
+      if (!w) return;
+      const e = epiList(w.epi);
+      out.woods.push({
+        id: uniq(w.id, 'w', i), side: w.side === 'right' ? 'right' : 'left',
+        x: num(w.x, 0.05, 0.95, 0.5), z: num(w.z, -0.9, 0.9, 0),
+        rot: num(w.rot, -Math.PI * 4, Math.PI * 4, 0), s: num(w.s, 0.6, 1.4, 1), ...(e ? { epi: e } : {})
       });
-      return;
+    });
+    (Array.isArray(raw.stems) ? raw.stems : []).slice(0, App.MAX_PLANT_CLUSTERS).forEach((p, i) => {
+      if (!p) return;
+      out.stems.push({
+        id: uniq(p.id, 'p', i), x: num(p.x, 0.03, 0.97, 0.5), z: num(p.z, -0.95, 0.95, -0.7),
+        n: Math.round(num(p.n, 3, 24, 12)), h: num(p.h, 0.08, 0.85, 0.45),
+        pal: App.STEM_PALETTES.includes(p.pal) ? p.pal : 'green', s: 1
+      });
+    });
+    (Array.isArray(raw.grass) ? raw.grass : []).slice(0, App.MAX_PLANT_CLUSTERS).forEach((g, i) => {
+      if (!g) return;
+      out.grass.push({
+        id: uniq(g.id, 'g', i), kind: GRASS_KIND[g.kind] ? g.kind : 'hair',
+        x: num(g.x, 0.03, 0.97, 0.5), z: num(g.z, -0.95, 0.95, -0.7),
+        n: Math.round(num(g.n, 3, 20, 8)), h: num(g.h, 0.06, 0.8, 0.3), s: 1
+      });
+    });
+    // 新增物件的 id 從現有最大號碼往後編
+    let maxN = 0;
+    seen.forEach((k) => { maxN = Math.max(maxN, Number(k.slice(1)) || 0); });
+    out.nextId = Math.min(999999, Math.max(Number(raw.nextId) || 1, maxN + 1));
+    return out;
+  };
+
+  App.MAX_HARDSCAPE_ROCKS = 40;
+  App.MAX_HERO_WOODS = 4;
+  App.MAX_PLANT_CLUSTERS = 24;
+
+  // 依目前的造景資料，重新產生所有主景物件
+  App.materializeScape = function materializeScape(sc) {
+    state.rocks = sc.rocks.map(App.materializeRock);
+    state.valleyWoods = sc.woods.map(App.materializeWood);
+    state.stemClusters = sc.stems.map(App.materializeStem);
+    state.grassClusters = sc.grass.map(App.materializeGrass);
+  };
+
+  // 物件的近似足跡半徑（擺放避讓、碎石與草毯排除範圍用）
+  App.getHardscapeRadius = function getHardscapeRadius(obj, kind) {
+    if (kind === 'rock') {
+      if (obj.field) return obj.field.maxRim;
+      return Math.max(obj.rx, obj.rz || obj.rx) * (obj.flank ? 1.2 : 1.05);
     }
+    if (kind === 'wood') return 62 * (obj.scale || 1);
+    return 0;
+  };
 
-    // =========================================================
-    // 分支 C：③《黑岩山谷（Black Rock Valley）》
-    //   左右兩座層理黑岩山（App.BlackRock 程序生成），中央綠草山谷往後延伸露出淺色背景，
-    //   後景紅橙有莖草、岩縫莫絲、前景灰色碎石灘
-    // =========================================================
-    if (state.layoutStyle === 'blackrock') {
-      // nx/zN：位置；wR/hR：寬高佔缸寬／缸高比例；dR：深度佔半缸深比例
-      const bRock = (idx, nx, zN, wR, hR, dR, opt = {}) => {
-        const x = tl + tw * nx;
-        const z = zN * hz;
-        const W = tw * wR;
-        const H = th * hR;
-        const D = hz * 2 * dR;
-        // 底座埋到足跡內最低的地面以下，避免任何一角浮空
-        let lowest = -Infinity;
-        for (let k = 0; k < 9; k++) {
-          const sx = k === 0 ? 0 : Math.cos(k * 0.785) * W * 0.42;
-          const sz = k === 0 ? 0 : Math.sin(k * 0.785) * D * 0.42;
-          lowest = Math.max(lowest, App.getSubstrateY(x + sx, Math.max(-hz, Math.min(hz, z + sz))));
-        }
-        const baseY = lowest + 2.5 + H * 0.02;
-        const rot = opt.rot ?? ((idx * 1.37) % 1 - 0.5) * 0.9;
-        const rk = {
-          kind: 'black',
-          idx,
-          seed: 1000 + idx * 37,
-          x, z, W, H, D,
-          baseY,
-          rot,
-          cosR: Math.cos(rot),
-          sinR: Math.sin(rot),
-          taper: opt.taper ?? 0.7,
-          peakX: opt.peakX ?? 0,
-          dip: opt.dip ?? 0.08,
-          layers: opt.layers ?? Math.max(4, Math.round(hR * 22)),
-          jag: opt.jag ?? 0.8,
-          moss: Boolean(opt.moss),
-          // 以下為既有程式（落腳、碰撞、擺放避讓）使用的橢球近似，第 3 步會以實際網格取代
-          y: baseY - H * 0.45,
-          rx: W * 0.42,
-          ry: H * 0.5,
-          rz: D * 0.42,
-          tilt: 0
-        };
-        // 實際形狀的高度場（落腳高度、碰撞、擺放避讓都以它為準）
-        if (App.BlackRock) {
-          const data = App.BlackRock.getRockData(rk);
-          rk.field = data.field;
-          rk.boundR = data.field.maxRim;
-        }
-        return rk;
-      };
+  // 點是否在石頭底下（已考慮旋轉）；pad < 1 會讓範圍略小
+  function insideAnyRock(px, pz, pad) {
+    for (const r of state.rocks) {
+      const dx = px - r.x, dz = pz - r.z;
+      const c = r.cosR ?? 1, s = r.sinR ?? 0;
+      const lx = dx * c - dz * s, lz = dx * s + dz * c;
+      const ax = (r.W ? r.W * 0.5 : r.rx * 1.05) * pad;
+      const az = (r.D ? r.D * 0.5 : (r.rz || r.rx) * 1.05) * pad;
+      if ((lx * lx) / (ax * ax) + (lz * lz) / (az * az) < 1) return true;
+    }
+    return false;
+  }
 
-      let ri = 0;
-      state.rocks = [
-        // 左岩山（主山，峰頂偏左後方）
-        bRock(ri++, 0.20, -0.22, 0.17, 0.50, 0.30, { taper: 0.82, peakX: 0.12, dip: 0.10, moss: true }),
-        bRock(ri++, 0.09, -0.34, 0.12, 0.40, 0.26, { taper: 0.75, peakX: 0.18, dip: 0.12 }),
-        bRock(ri++, 0.31, -0.08, 0.13, 0.34, 0.26, { taper: 0.72, peakX: -0.20, dip: -0.08, moss: true }),
-        bRock(ri++, 0.07, -0.62, 0.10, 0.36, 0.22, { taper: 0.7, peakX: 0.15 }),
-        bRock(ri++, 0.08, 0.04, 0.12, 0.28, 0.24, { taper: 0.6, peakX: 0.10, moss: true }),
-        bRock(ri++, 0.25, 0.16, 0.15, 0.24, 0.26, { taper: 0.5, peakX: -0.05, dip: 0.05 }),
-        bRock(ri++, 0.40, 0.06, 0.10, 0.20, 0.20, { taper: 0.62, peakX: -0.22, dip: -0.10, moss: true }),
-        bRock(ri++, 0.15, 0.34, 0.12, 0.15, 0.22, { taper: 0.45, peakX: 0.05 }),
-        bRock(ri++, 0.34, 0.30, 0.09, 0.11, 0.18, { taper: 0.5, peakX: -0.1 }),
-        bRock(ri++, 0.45, 0.24, 0.055, 0.07, 0.12, { taper: 0.5 }),
-        // 右岩山（副山，較矮、峰頂偏右）
-        bRock(ri++, 0.77, -0.28, 0.14, 0.40, 0.28, { taper: 0.82, peakX: -0.14, dip: -0.10, moss: true }),
-        bRock(ri++, 0.66, -0.10, 0.12, 0.29, 0.24, { taper: 0.7, peakX: 0.18, dip: 0.08 }),
-        bRock(ri++, 0.89, -0.12, 0.12, 0.33, 0.24, { taper: 0.75, peakX: -0.12, moss: true }),
-        bRock(ri++, 0.96, -0.55, 0.08, 0.30, 0.20, { taper: 0.7, peakX: -0.1 }),
-        bRock(ri++, 0.74, 0.14, 0.14, 0.22, 0.26, { taper: 0.5, peakX: 0.05, moss: true }),
-        bRock(ri++, 0.60, 0.20, 0.09, 0.14, 0.18, { taper: 0.6, peakX: 0.2, dip: 0.1 }),
-        bRock(ri++, 0.91, 0.24, 0.11, 0.19, 0.22, { taper: 0.55, peakX: -0.1 }),
-        bRock(ri++, 0.82, 0.40, 0.09, 0.11, 0.18, { taper: 0.45 }),
-        bRock(ri++, 0.56, 0.36, 0.05, 0.06, 0.10, { taper: 0.5 }),
-        // 前景碎石灘上的小岩塊
-        bRock(ri++, 0.06, 0.58, 0.05, 0.06, 0.11, { taper: 0.55 }),
-        bRock(ri++, 0.27, 0.62, 0.035, 0.04, 0.08, { taper: 0.5 }),
-        bRock(ri++, 0.69, 0.60, 0.04, 0.045, 0.09, { taper: 0.5 }),
-        bRock(ri++, 0.95, 0.60, 0.045, 0.05, 0.10, { taper: 0.55 })
-      ];
+  // ---------- 由主景衍生的細節：碎石、前景草毯、附生草、細葉草葉片 ----------
+  App.rebuildDerivedScape = function rebuildDerivedScape() {
+    const tl = state.tankLeft;
+    const tw = state.tankRight - state.tankLeft;
+    const th = state.tankBottom - state.tankTop;
+    const hz = state.halfDepth || 220;
+    const style = state.layoutStyle;
 
-      const insideRock = (px, pz, pad = 1) => state.rocks.some((r) => {
-        const dx = (px - r.x) / (r.W * 0.5 * pad), dz = (pz - r.z) / (r.D * 0.5 * pad);
-        return dx * dx + dz * dz < 1;
-      });
-
-      state.valleyWoods = [];
-      state.epiphytes = [];
-
-      // 碎石灘與岩腳的深灰碎石片
-      state.pebbles = [];
+    // 1. 碎石
+    state.pebbles = [];
+    if (style === 'valley') {
+      for (let i = 0; i < 115; i++) {
+        const z = (-hz + 20) + ((i * 53) % Math.max(40, state.tankDepth - 40));
+        const riverC = App.getSandRiverCenter(z);
+        const bankSide = i % 2 === 0 ? -1 : 1;
+        const spread = (i % 10 < 7)
+          ? bankSide * (tw * (0.034 + ((i * 17) % 58) / 1000))
+          : ((i / 115) - 0.5) * (tw * 0.84);
+        const px = Math.max(tl + 22, Math.min(state.tankRight - 22, riverC + spread));
+        const sandMix = App.getSandMix(px, z);
+        state.pebbles.push({
+          x: px,
+          y: App.getSubstrateY(px, z) + 1.0,
+          z,
+          rx: sandMix > 0.2 ? 2.4 + (i % 4) * 1.5 : 3.0 + (i % 4) * 1.6,
+          ry: 1.4 + (i % 3) * 0.9,
+          rot: Math.sin(i * 3.7) * 0.9,
+          color: sandMix > 0.2 ? (i % 2 === 0 ? 0x6b7578 : 0x869092) : (i % 2 === 0 ? 0x302d2a : 0x45413d)
+        });
+      }
+    } else if (style === 'blackrock') {
       for (let i = 0; i < 120; i++) {
         const p1 = (Math.abs(Math.sin(i * 41.37 + 2.3)) * 1000) % 1;
         const p2 = (Math.abs(Math.sin(i * 17.91 + 7.1)) * 1000) % 1;
         const px = tl + 16 + p1 * (tw - 32);
         const pz = -hz * 0.2 + p2 * (hz * 1.12);
-        if (insideRock(px, pz, 0.9)) continue;
+        if (insideAnyRock(px, pz, 0.9)) continue;
         state.pebbles.push({
           x: px,
           y: App.getSubstrateY(px, pz) + 0.8,
@@ -1321,15 +1600,59 @@
           color: i % 3 === 0 ? 0x3a3d40 : (i % 3 === 1 ? 0x2b2d2f : 0x55595c)
         });
       }
+    } else if (state.rocks.length) {
+      // 青龍石山岳、空白缸：石頭山腳散落的風化碎石（跟著石頭走）
+      for (let i = 0; i < 110; i++) {
+        const anchorRock = state.rocks[i % state.rocks.length];
+        const ang = i * 2.39996;
+        const ar = anchorRock.W ? anchorRock.W * 0.5 : anchorRock.rx;
+        const az = anchorRock.D ? anchorRock.D * 0.5 : (anchorRock.rz || 55);
+        const dist = ar * (0.65 + ((i * 19) % 60) / 100);
+        const distZ = az * (0.65 + ((i * 23) % 65) / 100);
+        const px = Math.max(tl + 18, Math.min(state.tankRight - 18, anchorRock.x + Math.cos(ang) * dist));
+        const pz = Math.max(-hz + 18, Math.min(hz - 18, anchorRock.z + Math.sin(ang) * distZ));
+        state.pebbles.push({
+          x: px,
+          y: App.getSubstrateY(px, pz) + 0.8,
+          z: pz,
+          rx: 2.6 + (i % 4) * 1.7,
+          ry: 1.5 + (i % 3) * 0.95,
+          rot: Math.sin(i * 3.7) * 0.9,
+          color: i % 2 === 0 ? 0x677275 : 0x828d90
+        });
+      }
+    }
 
-      // 中央草谷與岩縫間的矮草地毯；碎石灘上只零星點綴小草團
-      state.carpetTufts = [];
+    // 2. 前景草毯
+    state.carpetTufts = [];
+    if (style === 'iwagumi') {
+      // 全缸深邃草原滿鋪迷你矮珍珠綠地毯
+      const cols = 44;
+      const rows = 30;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const idx = r * cols + c;
+          const jx = Math.sin(idx * 12.9898) * 0.42;
+          const jz = Math.cos(idx * 78.233) * 0.42;
+          const px = tl + 14 + ((c + 0.5 + jx) / cols) * (tw - 28);
+          const pz = (-hz + 14) + ((r + 0.5 + jz) / rows) * (state.tankDepth - 28);
+          state.carpetTufts.push({
+            x: px,
+            y: App.getSubstrateY(px, pz),
+            z: pz,
+            scale: 1.05 + (idx % 5) * 0.15,
+            rot: (idx * 1.7) % (Math.PI * 2),
+            shade: idx % 4
+          });
+        }
+      }
+    } else if (style === 'blackrock') {
       for (let i = 0; i < 1500; i++) {
         const p1 = (Math.abs(Math.sin(i * 12.9898 + 4.1)) * 1000) % 1;
         const p2 = (Math.abs(Math.sin(i * 78.233 + 9.7)) * 1000) % 1;
         const px = tl + 16 + p1 * (tw - 32);
         const pz = -hz * 0.92 + p2 * (hz * 1.82);
-        if (insideRock(px, pz, 0.92)) continue;
+        if (insideAnyRock(px, pz, 0.92)) continue;
         const sm = App.getSandMix(px, pz);
         if (sm > 0.3 && (i % 17) !== 0) continue;
         state.carpetTufts.push({
@@ -1341,172 +1664,130 @@
           shade: i % 4
         });
       }
-
-      // 後景：左側紅橙、右側紅橙＋黃綠有莖草（被岩山遮住下半，只露出上段）
-      state.stemClusters = [
-        { x: tl + tw * 0.06, z: -hz * 0.86, count: 12, maxH: th * 0.58, palette: 'green'  },
-        { x: tl + tw * 0.14, z: -hz * 0.80, count: 13, maxH: th * 0.62, palette: 'orange' },
-        { x: tl + tw * 0.23, z: -hz * 0.84, count: 14, maxH: th * 0.66, palette: 'red'    },
-        { x: tl + tw * 0.32, z: -hz * 0.78, count: 12, maxH: th * 0.56, palette: 'orange' },
-        { x: tl + tw * 0.40, z: -hz * 0.86, count: 9,  maxH: th * 0.34, palette: 'green'  },
-        { x: tl + tw * 0.62, z: -hz * 0.84, count: 10, maxH: th * 0.38, palette: 'green'  },
-        { x: tl + tw * 0.70, z: -hz * 0.80, count: 13, maxH: th * 0.56, palette: 'red'    },
-        { x: tl + tw * 0.78, z: -hz * 0.86, count: 13, maxH: th * 0.60, palette: 'orange' },
-        { x: tl + tw * 0.87, z: -hz * 0.80, count: 12, maxH: th * 0.54, palette: 'green'  },
-        { x: tl + tw * 0.94, z: -hz * 0.88, count: 11, maxH: th * 0.52, palette: 'red'    }
-      ];
-
-      // 左岩山與草谷交界、右岩山後側的細長黃綠草帶
-      state.plants = [];
-      const grassBands = [
-        { x: tl + tw * 0.36, z: -hz * 0.40, count: 9, maxH: th * 0.22 },
-        { x: tl + tw * 0.44, z: -hz * 0.60, count: 8, maxH: th * 0.20 },
-        { x: tl + tw * 0.86, z: -hz * 0.42, count: 9, maxH: th * 0.24 }
-      ];
-      grassBands.forEach((cluster, ci) => {
-        for (let i = 0; i < cluster.count; i++) {
-          const bx = cluster.x + (i - cluster.count / 2) * 6.5;
-          const bz = cluster.z + ((i % 3) - 1) * 9;
-          state.plants.push({
-            x: bx,
-            y: App.getSubstrateY(bx, bz) + 4,
-            z: bz,
-            height: cluster.maxH * (0.68 + ((i * 37 + ci * 13) % 32) / 100),
-            width: 3.6 + (i % 3) * 1.0,
-            phase: ci * 1.3 + i * 0.58
-          });
-        }
-      });
-      return;
-    }
-
-    // =========================================================
-    // 分支 B：① 凹型構圖《深山溪谷（Valley Forest）》
-    // =========================================================
-    state.rocks = [
-      rPos(0.33, -0.18, 0.084, 0.128,  0.34, true),
-      rPos(0.22,  0.18, 0.060, 0.086,  0.22, true),
-      rPos(0.39,  0.34, 0.044, 0.058,  0.16, false),
-      rPos(0.16,  0.52, 0.042, 0.052,  0.18, true),
-      rPos(0.65, -0.22, 0.076, 0.112, -0.32, true),
-      rPos(0.79,  0.14, 0.058, 0.080, -0.20, true),
-      rPos(0.59,  0.28, 0.040, 0.052, -0.15, false),
-      rPos(0.83,  0.48, 0.042, 0.054, -0.18, true),
-      rPos(0.49, -0.74, 0.046, 0.070,  0.26, true),
-      rPos(0.62, -0.78, 0.042, 0.064, -0.24, true)
-    ];
-
-    state.valleyWoods = [
-      {
-        side: 'left',
-        x: tl + tw * 0.24,
-        z: -hz * 0.16,
-        y: App.getSubstrateY(tl + tw * 0.24, -hz * 0.16) + 6,
-        scale: Math.min(1.22, Math.max(0.82, tw / 920))
-      },
-      {
-        side: 'right',
-        x: tl + tw * 0.76,
-        z: -hz * 0.22,
-        y: App.getSubstrateY(tl + tw * 0.76, -hz * 0.22) + 6,
-        scale: Math.min(1.16, Math.max(0.78, tw / 940))
+    } else if (style === 'valley') {
+      for (let i = 0; i < 820; i++) {
+        const p1 = (Math.abs(Math.sin(i * 12.9898 + 4.1)) * 1000) % 1;
+        const p2 = (Math.abs(Math.sin(i * 78.233 + 9.7)) * 1000) % 1;
+        const px = tl + 18 + p1 * (tw - 36);
+        const pz = -hz * 0.42 + p2 * (hz * 1.35);
+        const sandMix = App.getSandMix(px, pz);
+        if (sandMix > 0.20) continue;
+        state.carpetTufts.push({
+          x: px,
+          y: App.getSubstrateY(px, pz),
+          z: pz,
+          scale: (0.92 + (i % 5) * 0.16) * (1 - sandMix * 0.45),
+          rot: p1 * Math.PI * 2,
+          shade: i % 4
+        });
       }
-    ];
-
-    state.pebbles = [];
-    for (let i = 0; i < 115; i++) {
-      const z = (-hz + 20) + ((i * 53) % Math.max(40, state.tankDepth - 40));
-      const riverC = App.getSandRiverCenter(z);
-      const bankSide = i % 2 === 0 ? -1 : 1;
-      const spread = (i % 10 < 7)
-        ? bankSide * (tw * (0.034 + ((i * 17) % 58) / 1000))
-        : ((i / 115) - 0.5) * (tw * 0.84);
-      const px = Math.max(tl + 22, Math.min(state.tankRight - 22, riverC + spread));
-      const py = App.getSubstrateY(px, z) + 1.0;
-      const sandMix = App.getSandMix(px, z);
-      state.pebbles.push({
-        x: px,
-        y: py,
-        z,
-        rx: sandMix > 0.2 ? 2.4 + (i % 4) * 1.5 : 3.0 + (i % 4) * 1.6,
-        ry: 1.4 + (i % 3) * 0.9,
-        rot: Math.sin(i * 3.7) * 0.9,
-        color: sandMix > 0.2 ? (i % 2 === 0 ? 0x6b7578 : 0x869092) : (i % 2 === 0 ? 0x302d2a : 0x45413d)
-      });
     }
 
-    state.carpetTufts = [];
-    for (let i = 0; i < 820; i++) {
-      const p1 = (Math.abs(Math.sin(i * 12.9898 + 4.1)) * 1000) % 1;
-      const p2 = (Math.abs(Math.sin(i * 78.233 + 9.7)) * 1000) % 1;
-      const px = tl + 18 + p1 * (tw - 36);
-      const pz = -hz * 0.42 + p2 * (hz * 1.35);
-      const sandMix = App.getSandMix(px, pz);
-      if (sandMix > 0.20) continue;
-      const py = App.getSubstrateY(px, pz);
-      state.carpetTufts.push({
-        x: px,
-        y: py,
-        z: pz,
-        scale: (0.92 + (i % 5) * 0.16) * (1 - sandMix * 0.45),
-        rot: p1 * Math.PI * 2,
-        shade: i % 4
-      });
+    // 3. 附生草（榕、水榕）：跟著所屬的流木或石頭一起移動、旋轉
+    state.epiphytes = [];
+    const pushEpi = (host, list) => {
+      if (!list) return;
+      const c = host.cosR ?? 1, s = host.sinR ?? 0;
+      for (const e of list) {
+        App.rotateOffset(e.dx * tw, e.dz * hz, c, s, _rotTmp);
+        const ex = clamp(host.x + _rotTmp.x, tl + 12, state.tankRight - 12);
+        const ez = clamp(host.z + _rotTmp.z, -hz + 12, hz - 12);
+        state.epiphytes.push({ x: ex, z: ez, y: App.getSubstrateY(ex, ez) + 1, kind: e.kind, scale: e.scale });
+      }
+    };
+    const sc = state.scape;
+    if (sc) {
+      sc.woods.forEach((sp, i) => { if (state.valleyWoods[i]) pushEpi(state.valleyWoods[i], sp.epi); });
+      sc.rocks.forEach((sp, i) => { if (state.rocks[i]) pushEpi(state.rocks[i], sp.epi); });
     }
 
-    state.epiphytes = [
-      { x: tl + tw * 0.30, z: -hz * 0.08, kind: 'anubias', scale: 1.08 },
-      { x: tl + tw * 0.36, z:  hz * 0.10, kind: 'buce',    scale: 0.95 },
-      { x: tl + tw * 0.20, z: -hz * 0.14, kind: 'anubias', scale: 1.12 },
-      { x: tl + tw * 0.26, z:  hz * 0.26, kind: 'buce',    scale: 0.92 },
-      { x: tl + tw * 0.62, z: -hz * 0.12, kind: 'anubias', scale: 1.05 },
-      { x: tl + tw * 0.68, z:  hz * 0.08, kind: 'buce',    scale: 0.98 },
-      { x: tl + tw * 0.77, z: -hz * 0.10, kind: 'anubias', scale: 1.08 },
-      { x: tl + tw * 0.72, z:  hz * 0.24, kind: 'buce',    scale: 0.90 },
-      { x: tl + tw * 0.48, z: -hz * 0.70, kind: 'buce',    scale: 0.85 },
-      { x: tl + tw * 0.63, z: -hz * 0.72, kind: 'buce',    scale: 0.84 }
-    ].map((e) => ({
-      ...e,
-      y: App.getSubstrateY(e.x, e.z) + 1
-    }));
-
-    // 前中後多層次厚實紅綠宮廷有莖水草森林（側面與鳥瞰視角亦呈現飽滿景深森林感！）
-    state.stemClusters = [
-      { x: tl + tw * 0.08, z: -hz * 0.82, count: 13, maxH: th * 0.56, palette: 'green' },
-      { x: tl + tw * 0.14, z: -hz * 0.62, count: 12, maxH: th * 0.48, palette: 'green' },
-      { x: tl + tw * 0.19, z: -hz * 0.80, count: 13, maxH: th * 0.52, palette: 'green' },
-      { x: tl + tw * 0.25, z: -hz * 0.68, count: 14, maxH: th * 0.47, palette: 'red'   },
-      { x: tl + tw * 0.31, z: -hz * 0.52, count: 11, maxH: th * 0.39, palette: 'orange'},
-      { x: tl + tw * 0.35, z: -hz * 0.76, count: 12, maxH: th * 0.42, palette: 'red'   },
-      { x: tl + tw * 0.41, z: -hz * 0.82, count: 9,  maxH: th * 0.26, palette: 'green' },
-      { x: tl + tw * 0.65, z: -hz * 0.80, count: 10, maxH: th * 0.28, palette: 'orange'},
-      { x: tl + tw * 0.69, z: -hz * 0.54, count: 11, maxH: th * 0.37, palette: 'orange'},
-      { x: tl + tw * 0.74, z: -hz * 0.70, count: 14, maxH: th * 0.42, palette: 'red'   },
-      { x: tl + tw * 0.80, z: -hz * 0.82, count: 13, maxH: th * 0.48, palette: 'red'   },
-      { x: tl + tw * 0.85, z: -hz * 0.62, count: 12, maxH: th * 0.45, palette: 'green' },
-      { x: tl + tw * 0.91, z: -hz * 0.82, count: 13, maxH: th * 0.53, palette: 'green' }
-    ];
-
+    // 4. 細葉草叢（牛毛氈、草帶、帶狀草）展開成一片片葉子
     state.plants = [];
-    const ribbonClusters = [
-      { x: tl + tw * 0.06, z: -hz * 0.74, count: 8, maxH: th * 0.52 },
-      { x: tl + tw * 0.14, z: -hz * 0.48, count: 7, maxH: th * 0.42 },
-      { x: tl + tw * 0.86, z: -hz * 0.48, count: 7, maxH: th * 0.42 },
-      { x: tl + tw * 0.94, z: -hz * 0.74, count: 8, maxH: th * 0.50 }
-    ];
-    ribbonClusters.forEach((cluster, ci) => {
+    (state.grassClusters || []).forEach((cluster, ci) => {
+      const K = GRASS_KIND[cluster.kind] || GRASS_KIND.hair;
       for (let i = 0; i < cluster.count; i++) {
-        const bx = cluster.x + (i - cluster.count / 2) * 8.0;
-        const bz = cluster.z + ((i % 3) - 1) * 12;
+        const bx = cluster.x + (i - cluster.count / 2) * K.gap;
+        const bz = cluster.z + ((i % 3) - 1) * K.zJit;
         state.plants.push({
           x: bx,
-          y: App.getSubstrateY(bx, bz) + 5,
+          y: App.getSubstrateY(bx, bz) + K.lift,
           z: bz,
           height: cluster.maxH * (0.68 + ((i * 37 + ci * 13) % 32) / 100),
-          width: 5.2 + (i % 3) * 1.6,
-          phase: ci * 1.1 + i * 0.62
+          width: K.w0 + (i % 3) * K.wStep,
+          phase: ci * K.phaseK + i * K.phaseI,
+          clusterId: cluster.id
         });
       }
     });
+    void th;
+  };
+
+  // ---------- 旋轉與高度：套用到既有的停棲點函式 ----------
+  // 原本的函式算出「未旋轉」的點，這裡再繞物件中心旋轉位置與切線方向（就地修改回傳物件，不另外配置）
+  function rotateResult(r, cx, cz, rot) {
+    if (!r || !rot) return r;
+    const c = Math.cos(rot), s = Math.sin(rot);
+    const ox = r.x - cx, oz = r.z - cz;
+    r.x = cx + ox * c + oz * s;
+    r.z = cz - ox * s + oz * c;
+    if (typeof r.tx === 'number') {
+      const tx = r.tx, tz = r.tz || 0;
+      r.tx = tx * c + tz * s;
+      r.tz = -tx * s + tz * c;
+    }
+    if (typeof r.dx === 'number' && typeof r.dz === 'number') {
+      const dx = r.dx, dz = r.dz;
+      r.dx = dx * c + dz * s;
+      r.dz = -dx * s + dz * c;
+    }
+    return r;
+  }
+  App.rotateResult = rotateResult;
+
+  const _origValleyWoodPoint = App.getValleyWoodBranchPoint;
+  App.getValleyWoodBranchPoint = function getValleyWoodBranchPointRot(woodIdx, branchKey, t, underSide) {
+    const r = _origValleyWoodPoint(woodIdx, branchKey, t, underSide);
+    const vw = state.valleyWoods && state.valleyWoods[woodIdx];
+    return vw ? rotateResult(r, vw.x, vw.z, vw.rot) : r;
+  };
+  const _origWoodSurface = App.getWoodSurfacePoint;
+  App.getWoodSurfacePoint = function getWoodSurfacePointRot(d, t, part, mossIdx, underSide) {
+    return rotateResult(_origWoodSurface(d, t, part, mossIdx, underSide), d.x, App.getDecorZ(d), d.rot);
+  };
+  const _origMossMound = App.getMossMoundPoint;
+  App.getMossMoundPoint = function getMossMoundPointRot(d, uAngle, vElev, zLayer, underHang) {
+    return rotateResult(_origMossMound(d, uAngle, vElev, zLayer, underHang), d.x, App.getDecorZ(d), d.rot);
+  };
+  const _origMossCave = App.getMossCavePoint;
+  App.getMossCavePoint = function getMossCavePointRot(d, part, t) {
+    return rotateResult(_origMossCave(d, part, t), d.x, App.getDecorZ(d), d.rot);
+  };
+  const _origPlantLeaf = App.getPlantLeafPoint;
+  App.getPlantLeafPoint = function getPlantLeafPointRot(target, t, isInverted) {
+    const r = _origPlantLeaf(target, t, isInverted);
+    if (!r || !target || target.kind === 'epiphyte' || typeof target.decorId === 'undefined') return r;
+    let d = null;
+    for (let i = 0; i < state.decorations.length; i++) {
+      if (state.decorations[i].id === target.decorId) { d = state.decorations[i]; break; }
+    }
+    if (!d) return r;
+    // 水草叢可拉高、剪短：葉面高度跟著等比例變化
+    const h = d.h || 1;
+    if (h !== 1) {
+      const baseY = d.y - (d.settleY || 0);
+      r.y = baseY - (baseY - r.y) * h;
+      if (typeof r.dy === 'number') r.dy *= h;
+    }
+    return rotateResult(r, d.x, App.getDecorZ(d), d.rot);
+  };
+
+  // 依據造景資料建構主景；沒有造景資料或地基不同時，改用範本
+  App.buildAquascapeData = function buildAquascapeData() {
+    App.syncTankMetrics();
+    if (!state.scape || state.scape.base !== state.layoutStyle) {
+      state.scape = templateScape(state.layoutStyle);
+    }
+    App.materializeScape(state.scape);
+    App.rebuildDerivedScape();
   };
 })();

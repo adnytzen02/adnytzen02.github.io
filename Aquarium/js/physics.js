@@ -65,7 +65,7 @@
   // 預先配置之 3D 沉木錐形膠囊碰撞表（Flat Float32Array，Stride = 8: ax, ay, az, bx, by, bz, rA, rB）
   // metaKind: 1 = valleyWood (id = woodIdx), 2 = decor wood (id = decor.id), 3 = decor cave (id = decor.id)
   // ============================================================================
-  const MAX_WOOD_CAPSULES = 96;
+  const MAX_WOOD_CAPSULES = 160; // 4 根主景流木＋造景全換成流木／樹洞時約 150 段
   const _woodCaps = new Float32Array(MAX_WOOD_CAPSULES * 8);
   const _woodMetaKind = new Int8Array(MAX_WOOD_CAPSULES);
   const _woodMetaId = new Int32Array(MAX_WOOD_CAPSULES);
@@ -73,21 +73,29 @@
 
   // 預先配置之全缸 3D 石頭精準包絡橢球表（Flat Float32Array，Stride = 6: ex, ey, ez, rx, ry, rz）
   // 100% 涵蓋主景青龍石山脊隆起（ridge * peak）、側傾偏移、Iwagumi 側翼副峰、青龍添石（seiryu）與小榕青龍石（shell）！
-  const MAX_STONE_ELLIPSOIDS = 64;
-  const _stoneEllips = new Float32Array(MAX_STONE_ELLIPSOIDS * 6);
+  // 每個石頭橢球 8 個數：中心 xyz、半軸 xyz、水平旋轉的 cos／sin（自由造景可旋轉石頭）
+  const MAX_STONE_ELLIPSOIDS = 128;
+  const ELLIP_STRIDE = 8;
+  const _stoneEllips = new Float32Array(MAX_STONE_ELLIPSOIDS * ELLIP_STRIDE);
   let _stoneEllipCount = 0;
 
-  function pushStoneEllipsoid(ex, ey, ez, rx, ry, rz) {
+  function pushStoneEllipsoid(ex, ey, ez, rx, ry, rz, cosR = 1, sinR = 0) {
     if (_stoneEllipCount >= MAX_STONE_ELLIPSOIDS) return;
-    const b = _stoneEllipCount * 6;
+    const b = _stoneEllipCount * ELLIP_STRIDE;
     _stoneEllips[b + 0] = ex;
     _stoneEllips[b + 1] = ey;
     _stoneEllips[b + 2] = ez;
     _stoneEllips[b + 3] = rx;
     _stoneEllips[b + 4] = ry;
     _stoneEllips[b + 5] = rz;
+    _stoneEllips[b + 6] = cosR;
+    _stoneEllips[b + 7] = sinR;
     _stoneEllipCount++;
   }
+
+  // 局部偏移（相對物件中心、未旋轉）旋轉成世界偏移；分開回傳 x、z，避免配置物件
+  function rotOffX(lx, lz, c, s) { return lx * c + lz * s; }
+  function rotOffZ(lx, lz, c, s) { return -lx * s + lz * c; }
 
   // 《黑岩山谷》層理黑岩：以實際網格的頂面高度場當碰撞體（實心柱），不再用單一橢球近似
   const MAX_BLACK_ROCKS = 48;
@@ -227,18 +235,24 @@
       const halfY = rk.ry * (isIwagumi ? 1.24 : 1.16);
       const halfX = rk.rx * (isIwagumi ? 1.15 : 1.13) + Math.abs(Math.sin(tilt)) * rk.ry * 0.18;
       const halfZ = baseRz * 1.14;
-      pushStoneEllipsoid(rk.x + tiltShiftX, centerY3D, rkz, halfX, halfY, halfZ);
+      const cR = rk.cosR ?? 1, sR = rk.sinR ?? 0;
+      pushStoneEllipsoid(
+        rk.x + rotOffX(tiltShiftX, 0, cR, sR), centerY3D, rkz + rotOffZ(tiltShiftX, 0, cR, sR),
+        halfX, halfY, halfZ, cR, sR
+      );
 
-      // Iwagumi 主副三峰的側翼劈裂副石包絡
-      if (isIwagumi && i < 3) {
+      // 主副三峰的側翼劈裂副石包絡（以 flank 屬性判斷，刪掉其他石頭也不會移位）
+      if (rk.flank) {
         const sideSign = tilt >= 0 ? -1 : 1;
+        const fox = sideSign * rk.rx * 0.38;
         pushStoneEllipsoid(
-          rk.x + sideSign * rk.rx * 0.38,
+          rk.x + rotOffX(fox, 6, cR, sR),
           -rk.y - rk.ry * 0.14,
-          rkz + 6,
+          rkz + rotOffZ(fox, 6, cR, sR),
           rk.rx * 0.62,
           rk.ry * 0.62,
-          Math.min(rk.rx, rk.ry) * 0.58
+          Math.min(rk.rx, rk.ry) * 0.58,
+          cR, sR
         );
       }
     }
@@ -252,13 +266,17 @@
       const flip = d.flip || 1;
       const base3DY = -(d.y - (d.settleY || 0));
 
+      const cD = Math.cos(d.rot || 0), sD = Math.sin(d.rot || 0);
       if (d.type === 'seiryu') {
         // createSeiryuDecorMesh: 主尖石高 +49*sc、寬 ±33*sc + 側腳石 (-16*flip*sc)
-        pushStoneEllipsoid(d.x - 2 * flip * sc, base3DY + 19 * sc, dz, 33 * sc, 30 * sc, 24 * sc);
-        pushStoneEllipsoid(d.x - 16 * flip * sc, base3DY + 6 * sc, dz + 6 * sc, 15 * sc, 10 * sc, 12 * sc);
+        pushStoneEllipsoid(d.x + rotOffX(-2 * flip * sc, 0, cD, sD), base3DY + 19 * sc, dz + rotOffZ(-2 * flip * sc, 0, cD, sD),
+          33 * sc, 30 * sc, 24 * sc, cD, sD);
+        pushStoneEllipsoid(d.x + rotOffX(-16 * flip * sc, 6 * sc, cD, sD), base3DY + 6 * sc, dz + rotOffZ(-16 * flip * sc, 6 * sc, cD, sD),
+          15 * sc, 10 * sc, 12 * sc, cD, sD);
       } else {
         // createRiverStoneDecorMesh: 主石 (-3, 8, 0) + 副石 (13, 5, 5) 完整包絡
-        pushStoneEllipsoid(d.x + 1.5 * flip * sc, base3DY + 8.5 * sc, dz + 1.5 * sc, 26 * sc, 13.5 * sc, 18 * sc);
+        pushStoneEllipsoid(d.x + rotOffX(1.5 * flip * sc, 1.5 * sc, cD, sD), base3DY + 8.5 * sc, dz + rotOffZ(1.5 * flip * sc, 1.5 * sc, cD, sD),
+          26 * sc, 13.5 * sc, 18 * sc, cD, sD);
       }
     }
   }
@@ -295,11 +313,12 @@
       const oz = vw.z || 0;
       const toSurfaceH = Math.max(120, (vw.y - waterTop2D) / sc);
       const mainTopH = vw.side === 'left' ? toSurfaceH + 24 : toSurfaceH * 0.88;
+      const cW = vw.cosR ?? 1, sW = vw.sinR ?? 0;
 
       const addLocalSeg = (x0, y0, z0, x1, y1, z1, r0, r1) => {
         pushWoodCapsule(
-          ox + x0 * sc, oy + y0 * sc, oz + z0 * sc,
-          ox + x1 * sc, oy + y1 * sc, oz + z1 * sc,
+          ox + rotOffX(x0 * sc, z0 * sc, cW, sW), oy + y0 * sc, oz + rotOffZ(x0 * sc, z0 * sc, cW, sW),
+          ox + rotOffX(x1 * sc, z1 * sc, cW, sW), oy + y1 * sc, oz + rotOffZ(x1 * sc, z1 * sc, cW, sW),
           r0 * sc, r1 * sc, 1, vIdx
         );
       };
@@ -333,12 +352,13 @@
       const ox = d.x;
       const oy = -(d.y - (d.settleY || 0));
       const oz = App.getDecorZ(d);
+      const cD = Math.cos(d.rot || 0), sD = Math.sin(d.rot || 0);
 
       if (d.type === 'wood') {
         const addW = (x0, y0, z0, x1, y1, z1, r0, r1) => {
           pushWoodCapsule(
-            ox + x0 * flip * sc, oy + y0 * sc, oz + z0 * sc,
-            ox + x1 * flip * sc, oy + y1 * sc, oz + z1 * sc,
+            ox + rotOffX(x0 * flip * sc, z0 * sc, cD, sD), oy + y0 * sc, oz + rotOffZ(x0 * flip * sc, z0 * sc, cD, sD),
+            ox + rotOffX(x1 * flip * sc, z1 * sc, cD, sD), oy + y1 * sc, oz + rotOffZ(x1 * flip * sc, z1 * sc, cD, sD),
             r0 * sc, r1 * sc, 2, d.id
           );
         };
@@ -352,8 +372,8 @@
       } else if (d.type === 'cave') {
         const addC = (x0, y0, z0, x1, y1, z1, r0, r1) => {
           pushWoodCapsule(
-            ox + x0 * flip * sc, oy + y0 * sc, oz + z0 * sc,
-            ox + x1 * flip * sc, oy + y1 * sc, oz + z1 * sc,
+            ox + rotOffX(x0 * flip * sc, z0 * sc, cD, sD), oy + y0 * sc, oz + rotOffZ(x0 * flip * sc, z0 * sc, cD, sD),
+            ox + rotOffX(x1 * flip * sc, z1 * sc, cD, sD), oy + y1 * sc, oz + rotOffZ(x1 * flip * sc, z1 * sc, cD, sD),
             r0 * sc, r1 * sc, 3, d.id
           );
         };
@@ -442,13 +462,15 @@
   }
 
   // 3. Sphere vs 3D Ellipsoid（青龍石山岳、青龍添石、小榕石）
-  function intersectSphereEllipsoid(sx, sy, sz, sr, ex, ey, ez, rx, ry, rz, out = _hitOut) {
+  function intersectSphereEllipsoid(sx, sy, sz, sr, ex, ey, ez, rx, ry, rz, out = _hitOut, cosR = 1, sinR = 0) {
     const irx = 1 / Math.max(1, rx + sr);
     const iry = 1 / Math.max(1, ry + sr);
     const irz = 1 / Math.max(1, rz + sr);
-    const qx = (sx - ex) * irx;
+    // 換到橢球的局部座標（橢球可水平旋轉）
+    const wdx = sx - ex, wdz = sz - ez;
+    const qx = (wdx * cosR - wdz * sinR) * irx;
     const qy = (sy - ey) * iry;
-    const qz = (sz - ez) * irz;
+    const qz = (wdx * sinR + wdz * cosR) * irz;
     const qLenSq = qx * qx + qy * qy + qz * qz;
     if (qLenSq >= 1.0) {
       out.hit = false;
@@ -461,9 +483,11 @@
     const gz = qz * irz;
     const gLen = Math.hypot(gx, gy, gz);
     if (gLen > 1e-6) {
-      out.normal[0] = gx / gLen;
+      // 法線轉回世界座標
+      const nlx = gx / gLen, nlz = gz / gLen;
+      out.normal[0] = nlx * cosR + nlz * sinR;
       out.normal[1] = gy / gLen;
-      out.normal[2] = gz / gLen;
+      out.normal[2] = -nlx * sinR + nlz * cosR;
     } else {
       out.normal[0] = 0;
       out.normal[1] = 1;
@@ -926,8 +950,21 @@
     return 14 * sc;
   }
 
-  // 計算造景（特別是長枝沉木 wood 與盤根樹洞 cave）考慮左右翻轉（flip）後的真實四向玻璃防穿出半徑！
+  // 旋轉過的造景：四個方向都用最大的那個半徑（保守估計，絕不穿出玻璃）
   function getDecorGlassExtents(d, out = _extOut) {
+    getDecorGlassExtentsRaw(d, out);
+    if (d.rot) {
+      const m = Math.max(out.leftR, out.rightR, out.backR, out.frontR);
+      out.leftR = m;
+      out.rightR = m;
+      out.backR = m;
+      out.frontR = m;
+    }
+    return out;
+  }
+
+  // 計算造景（特別是長枝沉木 wood 與盤根樹洞 cave）考慮左右翻轉（flip）後的真實四向玻璃防穿出半徑！
+  function getDecorGlassExtentsRaw(d, out = _extOut) {
     const sc = d.scale || 1.0;
     const flip = d.flip || 1;
     if (d.type === 'wood') {
@@ -1253,6 +1290,94 @@
       return spiralFindClear(this, 'tray', null, candX, candZ, 37.8, out);
     },
 
+    // 自由造景：主景石、黑岩、大流木、水草叢的擺放
+    //   - 不穿出玻璃、不壓在餵食皿上
+    //   - 石頭、流木之間可以互相倚靠，但不能整顆陷進另一顆（中心距離至少兩者半徑和的 45%）
+    //   - 水草叢只限制在玻璃內，可以和其他東西重疊
+    // 編輯造景時石頭被拖到蝦身上：把被壓在石面下的蝦直接抬到石面（之後由每步的三球膠囊碰撞接手）
+    // 拖曳中石頭一格可能移動數十單位，只靠每步推出會有幾格陷在石頭裡；抬到落腳高度就不會
+    liftShrimpsOntoRock(rock) {
+      if (!rock) return;
+      const R = App.getHardscapeRadius(rock, 'rock') + 26;
+      const list = state.shrimps;
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        const dx = s.x - rock.x;
+        const dz = s.zDepth - rock.z;
+        if (dx * dx + dz * dz > R * R) continue;
+        const perch = App.getPerchY(s.x, s.zDepth);
+        if (s.y <= perch + 0.5) continue; // 2D 座標 y 越大越低：比落腳高度低才是壓在石面下
+        s.y = perch;
+        s.woodDecorId = null;
+        s.woodTarget = null;
+        s.woodUnder = false;
+        s.caveDecorId = null;
+        s.mossDecorId = null;
+        s.plantTarget = null;
+        s.customYaw = null;
+        s.isInverted = false;
+        s.behavior = 'swim';
+        s.targetX = s.x;
+        s.targetY = perch;
+        s.stateTimer = 1.2;
+        if (typeof s.syncPrevPose === 'function') s.syncPrevPose();
+      }
+    },
+
+    resolveHardscapePlacement(kind, obj, candX, candZ, out = _placeOut) {
+      const halfZ = state.halfDepth || 220;
+      const isPlant = kind === 'plant';
+      const selfR = isPlant ? 12 : App.getHardscapeRadius(obj, kind);
+      const glassR = isPlant ? 14 : Math.max(16, selfR * 0.55) + GLASS_INNER_MARGIN;
+      const minX = state.tankLeft + glassR;
+      const maxX = Math.max(minX + 4, state.tankRight - glassR);
+      const minZ = -halfZ + glassR;
+      const maxZ = Math.max(minZ + 4, halfZ - glassR);
+      let x = Math.max(minX, Math.min(maxX, candX));
+      let z = Math.max(minZ, Math.min(maxZ, candZ));
+
+      if (!isPlant) {
+        const pushFrom = (ox, oz, minSep) => {
+          const dx = x - ox, dz = z - oz;
+          const dist = Math.hypot(dx, dz);
+          if (dist >= minSep) return;
+          if (dist > 1e-4) {
+            x += (dx / dist) * (minSep - dist);
+            z += (dz / dist) * (minSep - dist);
+          } else {
+            z += minSep;
+          }
+        };
+        for (let iter = 0; iter < 4; iter++) {
+          const tray = state.feedingTray;
+          pushFrom(tray.x, typeof tray.z === 'number' ? tray.z : 114, 37.8 + selfR * 0.8);
+          const rocks = state.rocks || [];
+          for (let i = 0; i < rocks.length; i++) {
+            const rk = rocks[i];
+            if (rk === obj) continue;
+            pushFrom(rk.x, rk.z || 0, (selfR + App.getHardscapeRadius(rk, 'rock')) * 0.45);
+          }
+          const vWoods = state.valleyWoods || [];
+          for (let i = 0; i < vWoods.length; i++) {
+            const vw = vWoods[i];
+            if (vw === obj) continue;
+            pushFrom(vw.x, vw.z || 0, (selfR + App.getHardscapeRadius(vw, 'wood')) * 0.45);
+          }
+          const decors = state.decorations || [];
+          for (let i = 0; i < decors.length; i++) {
+            const d = decors[i];
+            if (d.type !== 'wood' && d.type !== 'cave' && d.type !== 'seiryu' && d.type !== 'shell') continue;
+            pushFrom(d.x, App.getDecorZ(d), (selfR + getDecorFootprintRadius(d)) * 0.6);
+          }
+          x = Math.max(minX, Math.min(maxX, x));
+          z = Math.max(minZ, Math.min(maxZ, z));
+        }
+      }
+      out.x = x;
+      out.z = z;
+      return out;
+    },
+
     resolveDecorPlacement(decor, candX, candZ, out = _placeOut) {
       this._resolveDecorCore(decor, candX, candZ, out);
       const selfR = getDecorFootprintRadius(decor);
@@ -1292,17 +1417,21 @@
           }
           const rx = rk.rx * 0.72 + trayR;
           const rz = (rk.rz || rk.rx * 0.82) * 0.72 + trayR;
-          const dx = x - rk.x;
-          const dz = z - (rk.z || 0);
+          // 在石頭局部座標推開，再轉回世界座標（石頭可水平旋轉）
+          const cR = rk.cosR ?? 1, sR = rk.sinR ?? 0;
+          const wdx = x - rk.x, wdz = z - (rk.z || 0);
+          const dx = wdx * cR - wdz * sR;
+          const dz = wdx * sR + wdz * cR;
           const normDistSq = (dx * dx) / (rx * rx) + (dz * dz) / (rz * rz);
           if (normDistSq < 1.0) {
             const normDist = Math.sqrt(normDistSq);
             if (normDist > 1e-4) {
               const push = (1.0 / normDist) - 1.0;
-              x += dx * push;
-              z += dz * push;
+              x += rotOffX(dx * push, dz * push, cR, sR);
+              z += rotOffZ(dx * push, dz * push, cR, sR);
             } else {
-              z += rz;
+              x += rotOffX(0, rz, cR, sR);
+              z += rotOffZ(0, rz, cR, sR);
             }
           }
         }
@@ -1313,10 +1442,11 @@
           const vw = vWoods[i];
           const dir = vw.side === 'left' ? 1 : -1;
           const sc = vw.scale || 1.0;
-          // 根基核心與延伸前爪根接觸圈
+          // 根基核心與延伸前爪根接觸圈（跟著流木旋轉）
+          const cW = vw.cosR ?? 1, sW = vw.sinR ?? 0;
           const anchors = [
-            [vw.x - 16 * dir * sc, (vw.z || 0) - 4 * sc, 28 * sc],
-            [vw.x + 28 * dir * sc, (vw.z || 0) + 48 * sc, 20 * sc]
+            [vw.x + rotOffX(-16 * dir * sc, -4 * sc, cW, sW), (vw.z || 0) + rotOffZ(-16 * dir * sc, -4 * sc, cW, sW), 28 * sc],
+            [vw.x + rotOffX(28 * dir * sc, 48 * sc, cW, sW), (vw.z || 0) + rotOffZ(28 * dir * sc, 48 * sc, cW, sW), 20 * sc]
           ];
           for (let a = 0; a < anchors.length; a++) {
             const minSep = trayR + anchors[a][2];
@@ -1430,17 +1560,20 @@
             }
             const rx = rk.rx * 0.68 + selfR;
             const rz = (rk.rz || rk.rx * 0.82) * 0.68 + selfR;
-            const dx = x - rk.x;
-            const dz = z - (rk.z || 0);
+            const cR = rk.cosR ?? 1, sR = rk.sinR ?? 0;
+            const wdx = x - rk.x, wdz = z - (rk.z || 0);
+            const dx = wdx * cR - wdz * sR;
+            const dz = wdx * sR + wdz * cR;
             const normSq = (dx * dx) / (rx * rx) + (dz * dz) / (rz * rz);
             if (normSq < 1.0) {
               const nd = Math.sqrt(normSq);
               if (nd > 1e-4) {
                 const push = (1.0 / nd) - 1.0;
-                x += dx * push;
-                z += dz * push;
+                x += rotOffX(dx * push, dz * push, cR, sR);
+                z += rotOffZ(dx * push, dz * push, cR, sR);
               } else {
-                z += rz;
+                x += rotOffX(0, rz, cR, sR);
+                z += rotOffZ(0, rz, cR, sR);
               }
             }
           }
@@ -1451,8 +1584,8 @@
             const vw = vWoods[i];
             const dir = vw.side === 'left' ? 1 : -1;
             const sc = vw.scale || 1.0;
-            const wx0 = vw.x - 12 * dir * sc;
-            const wz0 = (vw.z || 0);
+            const wx0 = vw.x + rotOffX(-12 * dir * sc, 0, vw.cosR ?? 1, vw.sinR ?? 0);
+            const wz0 = (vw.z || 0) + rotOffZ(-12 * dir * sc, 0, vw.cosR ?? 1, vw.sinR ?? 0);
             const minSep = selfR + 26 * sc;
             const dx = x - wx0;
             const dz = z - wz0;
@@ -1710,12 +1843,12 @@
 
         // (3) 全缸 3D 石頭精準包絡橢球碰撞（主景青龍石峰 + 側翼副石 + 青龍添石 + 小榕青龍石）
         for (let sIdx = 0; sIdx < _stoneEllipCount; sIdx++) {
-          const sb = sIdx * 6;
+          const sb = sIdx * ELLIP_STRIDE;
           const rHit = intersectSphereEllipsoid(
             px, py, pz, pr,
             _stoneEllips[sb], _stoneEllips[sb + 1], _stoneEllips[sb + 2],
             _stoneEllips[sb + 3], _stoneEllips[sb + 4], _stoneEllips[sb + 5],
-            _hitOut
+            _hitOut, _stoneEllips[sb + 6], _stoneEllips[sb + 7]
           );
           if (rHit.hit && rHit.depth > 0.01) {
             const nx = rHit.normal[0], ny = rHit.normal[1], nz = rHit.normal[2];
@@ -1857,12 +1990,12 @@
 
         // 青龍石與添石繞流
         for (let sIdx = 0; sIdx < _stoneEllipCount; sIdx++) {
-          const sb = sIdx * 6;
+          const sb = sIdx * ELLIP_STRIDE;
           const hit = intersectSphereEllipsoid(
             bx, by3, bz, br,
             _stoneEllips[sb], _stoneEllips[sb + 1], _stoneEllips[sb + 2],
             _stoneEllips[sb + 3], _stoneEllips[sb + 4], _stoneEllips[sb + 5],
-            _hitOut
+            _hitOut, _stoneEllips[sb + 6], _stoneEllips[sb + 7]
           );
           if (hit.hit && hit.depth > 0.04) {
             const nx = hit.normal[0], nz = hit.normal[2];
@@ -2117,7 +2250,7 @@
           for (let sIdx = 0; sIdx < colliderCount; sIdx++) {
             const isBlack = sIdx >= _stoneEllipCount;
             const bRock = isBlack ? _blackRocks[sIdx - _stoneEllipCount] : null;
-            let ex, ey, ez, erx = 0, ery = 0, erz = 0;
+            let ex, ey, ez, erx = 0, ery = 0, erz = 0, ec = 1, es = 0;
             if (isBlack) {
               ex = bRock.x;
               ez = bRock.z;
@@ -2127,13 +2260,15 @@
               if (Math.abs(sx - ex) > maxRb || Math.abs(sz - ez) > maxRb) continue;
               if (sy - probeR > ey + ery + 2 || sy + probeR < ey - 2) continue;
             } else {
-              const sb = sIdx * 6;
+              const sb = sIdx * ELLIP_STRIDE;
               ex = _stoneEllips[sb + 0];
               ey = _stoneEllips[sb + 1];
               ez = _stoneEllips[sb + 2];
               erx = _stoneEllips[sb + 3];
               ery = _stoneEllips[sb + 4];
               erz = _stoneEllips[sb + 5];
+              ec = _stoneEllips[sb + 6];
+              es = _stoneEllips[sb + 7];
 
               // 快速廣域距離剔除
               const maxR = Math.max(erx, ery, erz) + bodyHalfSpan + probeR + 2;
@@ -2147,7 +2282,7 @@
               const pz = sz + sinY * (k * bodyHalfSpan);
               const hit = isBlack
                 ? intersectSphereBlackRock(px, py, pz, probeR, bRock, _hitOut)
-                : intersectSphereEllipsoid(px, py, pz, probeR, ex, ey, ez, erx, ery, erz, _hitOut);
+                : intersectSphereEllipsoid(px, py, pz, probeR, ex, ey, ez, erx, ery, erz, _hitOut, ec, es);
               if (!hit.hit || hit.depth <= 0.01) continue;
 
               const nx = hit.normal[0];

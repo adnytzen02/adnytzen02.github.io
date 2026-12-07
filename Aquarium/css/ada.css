@@ -5,6 +5,8 @@
   --frosted-dark: rgba(16, 24, 24, 0.54);
   --frosted-border: rgba(255, 255, 255, 0.36);
   --ada-emerald: #2bc48a;
+  /* 底部操作列頂端到畫面底的距離：彈出面板、提示、迷你播放器都疊在這個高度之上 */
+  --dock-clear: 124px;
 }
 
 * {
@@ -129,9 +131,9 @@ body.ui-idle .freecam-hint.auto-fade-ui {
   opacity: 0.45;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1360px) {
   .freecam-hint {
-    bottom: 78px;
+    bottom: var(--dock-clear);
     left: 50%;
     transform: translateX(-50%);
     white-space: nowrap;
@@ -264,6 +266,74 @@ body[data-light="moon"] .hud-top {
   margin-left: 2px;
 }
 
+/* 頂部數據是一顆按鈕：點一下打開缸況面板 */
+.editorial-stats.eco-open {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  padding: 4px 8px;
+  margin: -4px -8px;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+.editorial-stats.eco-open:hover,
+.editorial-stats.eco-open[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+body[data-light="moon"] .editorial-stats.eco-open:hover,
+body[data-light="moon"] .editorial-stats.eco-open[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+.editorial-stats.eco-open:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.stat-v {
+  display: inline-flex;
+  align-items: baseline;
+}
+.stat-unit .vital-tag {
+  opacity: 1;
+  font-weight: 600;
+  margin-left: 4px;
+  letter-spacing: 0.06em;
+}
+.vital-tag:empty {
+  display: none;
+}
+/* 警示：顏色之外另有「注意／危險」文字，不只靠顏色辨識 */
+.stat-unit[data-level="2"] strong,
+.stat-unit[data-level="2"] .vital-tag {
+  color: #94560a;
+}
+.stat-unit[data-level="3"] strong,
+.stat-unit[data-level="3"] .vital-tag,
+#waterUnit[data-level="4"] strong {
+  color: #b3261e;
+}
+body[data-light="moon"] .stat-unit[data-level="2"] strong,
+body[data-light="moon"] .stat-unit[data-level="2"] .vital-tag {
+  color: #ffd38a;
+}
+body[data-light="moon"] .stat-unit[data-level="3"] strong,
+body[data-light="moon"] .stat-unit[data-level="3"] .vital-tag,
+body[data-light="moon"] #waterUnit[data-level="4"] strong {
+  color: #ffaaa0;
+}
+/* 有警示時，頂部數據不自動淡出 */
+body.ui-idle.eco-alert .hud-top.auto-fade-ui {
+  opacity: 1;
+  transform: none;
+}
+
 /* 微距單眼取景器角標 */
 .macro-viewfinder {
   position: absolute;
@@ -303,17 +373,128 @@ body[data-light="moon"] .hud-top {
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
 }
 
-/* 底部半透明磨砂毛玻璃浮動圓鈕列 */
+/* 底部操作列：左「照顧」（圓鈕＋文字）、右「觀看」（只有圓鈕）
+   深色毛玻璃膠囊墊在後面，圓鈕下方的白字在亮水色、白檯面上都維持足夠對比 */
 .orb-dock {
   position: absolute;
-  bottom: 22px;
+  bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
-  align-items: center;
-  gap: 12px;
+  align-items: flex-end;
+  gap: 16px;
   z-index: 12;
-  padding: 6px 10px;
+  padding: 8px 18px 8px;
+  border-radius: 26px;
+  background: rgba(14, 22, 21, 0.64);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22);
+}
+
+.dock-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.dock-group-label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  line-height: 13px;
+  color: #e8eeec;
+  padding-left: 2px;
+}
+
+/* 每排下方留 18px 給圓鈕底下的文字（文字絕對定位在按鈕裡，點文字也算點按鈕） */
+.dock-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding-bottom: 18px;
+}
+
+.dock-view .dock-row {
+  gap: 10px;
+}
+
+.dock-cap {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 14px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+/* 按下後圓鈕變淺色，文字不跟著變深：維持白字、加粗表示目前開著 */
+.glass-orb.active .dock-cap {
+  font-weight: 600;
+}
+
+/* 桌機：觀看組只有圖示（滑鼠移上去顯示名稱），照顧組有文字就不另外顯示浮動標籤 */
+.dock-view .dock-cap {
+  display: none;
+}
+.glass-orb.has-cap:not([data-tip])::after {
+  display: none;
+}
+
+/* 換水上的硝酸鹽提醒（偏高以上才出現） */
+.dock-badge {
+  position: absolute;
+  top: -8px;
+  left: calc(100% - 16px);
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f2c46b;
+  color: #3a2a08;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+}
+.dock-badge[hidden] {
+  display: none;
+}
+.dock-badge[data-level="3"],
+.dock-badge[data-level="4"] {
+  background: #f39a7a;
+  color: #3d1105;
+}
+
+.dock-divider {
+  width: 1px;
+  align-self: stretch;
+  margin: 2px 0 6px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* 「更多」只在手機出現 */
+#dockMoreBtn {
+  display: none;
+}
+
+/* 觸控裝置（平板）沒有滑鼠移上去的提示：觀看組也直接顯示文字，並關掉浮動標籤
+   （要寫在上面桌機規則之後才蓋得過） */
+@media (hover: none), (pointer: coarse) {
+  .dock-view .dock-cap {
+    display: block;
+  }
+  .glass-orb.has-cap::after {
+    display: none;
+  }
 }
 
 .glass-orb {
@@ -416,18 +597,10 @@ body[data-light="moon"] .hud-top {
   transform: translateX(-50%) translateY(0);
 }
 
-.orb-dot-sep {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.45);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
-}
-
 /* 子功能浮動薄面板 */
 .floating-popover {
   position: absolute;
-  bottom: 82px;
+  bottom: var(--dock-clear);
   left: 50%;
   transform: translateX(-50%) translateY(10px);
   display: flex;
@@ -472,6 +645,50 @@ body[data-light="moon"] .hud-top {
   height: 14px;
   background: rgba(255, 255, 255, 0.2);
   flex-shrink: 0;
+}
+
+/* 換水面板：目前硝酸鹽＋上次換水，右邊兩個換水按鈕 */
+.wp-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0 4px 0 6px;
+  white-space: nowrap;
+  color: #e3ebe9;
+  font-size: 11px;
+}
+.wp-k {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+}
+.wp-stat b {
+  font-size: 16px;
+  font-weight: 500;
+  color: #ffffff;
+}
+.wp-tier {
+  margin-left: 4px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 18px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.wp-tier[data-level="2"] {
+  background: #f2c46b;
+  color: #3a2a08;
+}
+.wp-tier[data-level="3"],
+.wp-tier[data-level="4"] {
+  background: #f39a7a;
+  color: #3d1105;
+}
+.wp-last {
+  font-size: 11px;
+  color: #d6dfdd;
+  white-space: nowrap;
+  padding-right: 2px;
 }
 
 .pill-btn {
@@ -593,6 +810,354 @@ body.tv-on .music-panel .pill-btn .btn-ico {
 
 .pill-btn.danger-text {
   color: #ffb8b5;
+}
+
+/* =========================================================
+   自由造景編輯器面板：造景槽、分享、素材分頁、選取物件的工具
+   每一排各自左右捲動；手機加大按鈕
+   ========================================================= */
+.floating-popover.decor-studio {
+  /* 放在畫面上方：石頭、流木、水草都長在缸底，編輯時不能被面板擋住 */
+  top: 12px;
+  bottom: auto;
+  transform: translateX(-50%) translateY(-10px);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 20px;
+  width: min(980px, calc(100% - 28px));
+  max-height: calc(var(--app-h, 100vh) - 190px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.floating-popover.decor-studio.visible {
+  transform: translateX(-50%) translateY(0);
+}
+
+/* 編輯造景時：標題與數據讓位給編輯面板，提示訊息改到下方 */
+body.decor-editing .hud-top {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+body.decor-editing .toast {
+  top: auto;
+  bottom: calc(var(--dock-clear) + 10px);
+}
+
+/* 第一排：造景槽（可左右捲動）＋固定在右邊的「完成」 */
+.studio-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.studio-head > .studio-row {
+  flex: 1 1 auto;
+}
+.studio-head > #doneDecorBtn {
+  flex-shrink: 0;
+}
+
+/* 素材區：左邊分頁（分段按鈕），右邊是目前分頁的素材 */
+.studio-lib {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.studio-lib > .studio-row {
+  flex: 1 1 auto;
+}
+
+.studio-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+}
+.studio-row::-webkit-scrollbar {
+  display: none;
+}
+.studio-row > * {
+  flex-shrink: 0;
+}
+.studio-row[hidden],
+.studio-share[hidden],
+.studio-input[hidden],
+.studio-select[hidden] {
+  display: none;
+}
+
+.studio-label {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.7);
+  padding: 0 2px;
+  white-space: nowrap;
+}
+
+.studio-select,
+.studio-input {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #f3f7f6;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 12px;
+  min-width: 150px;
+  max-width: 230px;
+}
+.studio-select {
+  padding-right: 30px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%23f3f7f6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 12px 12px;
+}
+.studio-select option {
+  color: #152220;
+  background: #f3f7f6;
+}
+.studio-input::placeholder {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.decor-studio .pill-btn:focus-visible,
+.studio-select:focus-visible,
+.studio-input:focus-visible,
+.studio-tab:focus-visible,
+.scape-preview-bar .pill-btn:focus-visible {
+  outline: 2px solid #f2d598;
+  outline-offset: 2px;
+}
+
+.studio-tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.studio-tabs::-webkit-scrollbar {
+  display: none;
+}
+.studio-tab {
+  appearance: none;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.74);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  padding: 4px 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+.studio-tab:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.studio-tab[aria-selected="true"] {
+  color: #ffffff;
+  background: rgba(242, 213, 152, 0.2);
+  border-color: rgba(242, 213, 152, 0.62);
+}
+
+.studio-inspector .pill-btn {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.studio-sel {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.88);
+  min-width: 8.5em;
+  max-width: 17em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-share {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.studio-share-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.studio-share-row .studio-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+.studio-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.74);
+}
+.studio-hint:empty {
+  display: none;
+}
+
+/* 預覽朋友分享的造景：頂部提示列 */
+.scape-preview-bar {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 8px 7px 16px;
+  max-width: calc(100% - 24px);
+  border-radius: 999px;
+  background: rgba(18, 26, 26, 0.88);
+  border: 1px solid rgba(242, 213, 152, 0.55);
+  color: #f3f7f6;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.3);
+}
+.scape-preview-bar[hidden] {
+  display: none;
+}
+.spb-text {
+  margin: 0;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spb-text strong {
+  margin-left: 0.4em;
+  color: #f2d598;
+  font-weight: 600;
+}
+.spb-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+body.scape-previewing:not(.decor-editing) .toast {
+  top: 76px;
+}
+body.decor-editing .scape-preview-bar {
+  top: auto;
+  bottom: var(--dock-clear);
+}
+body.tv-on .scape-preview-bar {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 觸控裝置：按鈕加大，手指好點 */
+@media (hover: none), (pointer: coarse) {
+  .decor-studio .pill-btn,
+  .scape-preview-bar .pill-btn {
+    padding: 8px 13px;
+    font-size: 12.5px;
+  }
+  .studio-select,
+  .studio-input {
+    padding-top: 8px;
+    padding-bottom: 8px;
+    font-size: 16px; /* iOS 輸入框小於 16px 會自動放大畫面 */
+  }
+  .studio-tab {
+    padding: 7px 15px;
+  }
+}
+
+@media (max-width: 720px) {
+  .floating-popover.decor-studio {
+    width: calc(100% - 16px);
+    top: 8px;
+    padding: 8px 8px;
+    gap: 6px;
+    border-radius: 16px;
+    max-height: calc(var(--app-h, 100vh) * 0.46);
+  }
+  /* 手機：「我的造景」字樣與工具列的文字只留給螢幕閱讀器（按鈕只顯示圖示），省下寬度；
+     縮放、旋轉、水草高度在手機上主要用雙指操作 */
+  .studio-inspector .pill-btn span,
+  .studio-head .studio-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .studio-lib {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .studio-lib .studio-tabs {
+    align-self: flex-start;
+    max-width: 100%;
+  }
+  .toast {
+    max-width: calc(100% - 24px);
+    white-space: normal;
+    text-align: center;
+    border-radius: 14px;
+  }
+  .studio-sel {
+    min-width: 7.5em;
+    max-width: 11em;
+  }
+  .studio-inspector .pill-btn {
+    padding-left: 11px;
+    padding-right: 11px;
+  }
+  .scape-preview-bar {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    transform: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 16px;
+    text-align: center;
+  }
+  .spb-text {
+    white-space: normal;
+  }
+  .spb-actions {
+    justify-content: center;
+  }
+  body.scape-previewing:not(.decor-editing) .toast {
+    top: 118px;
+  }
 }
 
 /* 極簡微距觀察小卡 */
@@ -752,6 +1317,209 @@ body.tv-on .music-panel .pill-btn .btn-ico {
   transition: width 0.25s ease;
 }
 
+/* 觀察卡：生命狀態與送養 */
+.hunger-track + .hunger-row {
+  margin-top: 9px;
+}
+.card-life {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.82);
+  white-space: pre-line;
+}
+.card-life:empty {
+  display: none;
+}
+.card-life[data-warn="1"] {
+  color: #f5c27a;
+}
+.card-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+.card-actions .rename-link {
+  font-size: 11px;
+  padding: 4px 10px;
+}
+.card-actions .rename-link[data-armed] {
+  background: rgba(240, 140, 125, 0.34);
+  color: #ffffff;
+}
+.rename-link:focus-visible,
+.card-close:focus-visible {
+  outline: 2px solid #f2d598;
+  outline-offset: 2px;
+}
+
+/* =========================================================
+   缸況面板（右上角 VITALITY 打開）
+   ========================================================= */
+.eco-panel {
+  position: absolute;
+  top: 82px;
+  right: 32px;
+  width: 340px;
+  max-height: calc(var(--app-h, 100vh) - 190px);
+  overflow-y: auto;
+  padding: 14px 16px 12px;
+  border-radius: 16px;
+  background: rgba(16, 24, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+  color: #f3f7f6;
+  z-index: 16;
+}
+.eco-panel[hidden] {
+  display: none;
+}
+body.tv-on .eco-panel,
+body.decor-editing .eco-panel {
+  display: none;
+}
+.eco-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.eco-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+.eco-vital {
+  margin-right: auto;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(107, 232, 181, 0.16);
+  color: #9df0cc;
+}
+.eco-vital[data-level="1"] { background: rgba(255, 255, 255, 0.12); color: #f3f7f6; }
+.eco-vital[data-level="2"] { background: rgba(242, 196, 107, 0.2); color: #f7d28f; }
+.eco-vital[data-level="3"] { background: rgba(240, 140, 125, 0.24); color: #ffb3a8; }
+
+.eco-rows {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.eco-row {
+  display: grid;
+  grid-template-columns: 4.8em 1fr;
+  gap: 8px;
+  align-items: baseline;
+}
+.eco-row dt {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.66);
+}
+.eco-row dd {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.9);
+}
+.eco-row dd strong {
+  font-size: 13.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.eco-note {
+  margin-left: 8px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.74);
+}
+.eco-level[data-level="0"],
+.eco-level[data-level="1"] { color: #9df0cc; }
+.eco-level[data-level="2"] { color: #f7d28f; }
+.eco-level[data-level="3"],
+.eco-level[data-level="4"] { color: #ffb3a8; }
+.eco-meter {
+  display: block;
+  height: 4px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.eco-meter-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: #6be8b5;
+  transition: width 0.4s ease, background-color 0.4s ease;
+}
+.eco-meter-fill[data-level="2"] { background: #f2c46b; }
+.eco-meter-fill[data-level="3"],
+.eco-meter-fill[data-level="4"] { background: #f08c7d; }
+
+.eco-advice {
+  margin: 12px 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border-left: 2px solid #f2d598;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.eco-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.eco-actions .pill-btn:focus-visible {
+  outline: 2px solid #f2d598;
+  outline-offset: 2px;
+}
+.eco-log-title {
+  margin: 14px 0 6px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.66);
+}
+.eco-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+.eco-log li {
+  display: grid;
+  grid-template-columns: 5.6em 1fr;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.86);
+}
+.eco-log .eco-log-when {
+  color: rgba(255, 255, 255, 0.58);
+  font-variant-numeric: tabular-nums;
+}
+.eco-log li[data-kind="hatch"] { color: #b9f2d8; }
+.eco-log li[data-kind="death"],
+.eco-log li[data-kind="warn"] { color: #ffc2b9; }
+.eco-log li.eco-log-empty {
+  display: block;
+  color: rgba(255, 255, 255, 0.58);
+}
+.eco-foot {
+  margin: 10px 0 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.6);
+}
+
 /* 極簡輕提示 */
 .toast {
   position: absolute;
@@ -890,28 +1658,137 @@ body.tv-on .music-panel .pill-btn .btn-ico {
   .stat-unit strong {
     font-size: 14px;
   }
+  :root {
+    --dock-clear: 94px;
+  }
+  /* 手機：照顧 4 顆＋「更多」平均排滿一列，觀看 4 顆收進「更多」打開的小面板 */
   .orb-dock {
-    gap: 8px;
+    bottom: 12px;
+    width: calc(100% - 20px);
+    max-width: 440px;
+    gap: 0;
+    padding: 8px 4px 6px;
+    border-radius: 22px;
+    align-items: flex-start;
+  }
+  .dock-care {
+    flex: 1;
+    min-width: 0;
+  }
+  .dock-care .dock-group-label,
+  .dock-divider {
+    display: none;
+  }
+  .dock-care .dock-row {
+    width: 100%;
+    justify-content: space-around;
+    gap: 0;
+  }
+  #dockMoreBtn {
+    display: inline-flex;
+    margin: 0 calc((100% - 5 * 40px) / 10) 18px;
   }
   .glass-orb {
-    width: 39px;
-    height: 39px;
+    width: 40px;
+    height: 40px;
+  }
+  .dock-cap {
+    font-size: 11px;
+  }
+  .dock-view {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 10px);
+    width: min(300px, 100%);
+    padding: 12px 8px 4px;
+    border-radius: 20px;
+    background: rgba(14, 22, 21, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3);
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s;
+  }
+  .orb-dock.more-open .dock-view {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  .dock-view .dock-group-label {
+    padding-left: 6px;
+  }
+  .dock-view .dock-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    justify-items: center;
+    width: 100%;
+    gap: 6px 0;
+    padding-bottom: 22px;
+  }
+  .dock-view .dock-cap {
+    display: block;
+  }
+  /* 換水面板：數據一排、按鈕一排 */
+  .floating-popover.water-panel {
+    width: max-content;
+    max-width: calc(100% - 24px);
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 8px;
+    border-radius: 18px;
+    padding: 10px 12px;
+  }
+  .water-panel .popover-sep {
+    display: none;
+  }
+  /* 數據與按鈕之間強制換行 */
+  .water-panel .popover-sep.wp-break {
+    display: block;
+    flex-basis: 100%;
+    height: 0;
+    background: none;
+  }
+  /* 「更多」裡有開著的功能（輕觸水面模式、音樂播放中）時亮一個小點 */
+  #dockMoreBtn.has-on::before {
+    content: "";
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--ada-emerald);
+    box-shadow: 0 0 0 2px rgba(14, 22, 21, 0.9);
   }
   .shrimp-card {
     left: 16px;
     width: 232px;
   }
+  .editorial-stats.eco-open {
+    margin: -4px -6px;
+    padding: 4px 6px;
+  }
+  .eco-panel {
+    top: 96px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-height: calc(var(--app-h, 100vh) - 190px);
+  }
 }
 
-/* 很窄的手機（約 360px 以下）：7 顆圓鈕排不下，縮小間距與尺寸，避免左右超出畫面 */
+/* 很窄的手機（約 360px 以下）：圓鈕略縮小 */
 @media (max-width: 380px) {
-  .orb-dock {
-    gap: 4px;
-    padding: 6px 4px;
-  }
   .glass-orb {
     width: 38px;
     height: 38px;
+  }
+  #dockMoreBtn {
+    margin: 0 calc((100% - 5 * 38px) / 10) 18px;
   }
 }
 
@@ -1002,6 +1879,70 @@ body.tv-on .music-panel .pill-btn .btn-ico {
 
 .music-item.current {
   background: rgba(43, 196, 138, 0.18);
+}
+
+/* 拖曳把手：按住拖曳調整順序（touch-action: none 讓手機拖曳時不會捲動頁面） */
+.music-item-grip {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.4);
+  width: 22px;
+  min-height: 32px;
+  align-self: stretch;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 8px;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.music-item-grip svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.music-item-grip:hover:not(:disabled),
+.music-item-grip:focus-visible {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.music-item-grip:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+/* 拖曳中：其他列平滑讓位，被拖的那一列浮起來跟著手指 */
+.music-list.is-sorting {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.music-list.is-sorting .music-item:not(.dragging) {
+  transition: transform 0.16s ease;
+}
+
+.music-item.dragging {
+  position: relative;
+  z-index: 2;
+  background: rgba(30, 44, 42, 0.96);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+
+.music-item.dragging .music-item-grip {
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .music-list.is-sorting .music-item:not(.dragging) {
+    transition: none;
+  }
 }
 
 .music-item-main {
@@ -1113,7 +2054,7 @@ body.tv-on .music-panel .pill-btn .btn-ico {
 .music-mini-player {
   position: absolute;
   right: 18px;
-  bottom: 84px;
+  bottom: var(--dock-clear);
   width: 240px;
   height: 200px;
   border-radius: 14px;
@@ -1177,7 +2118,7 @@ body:not(.tv-on) .music-mini-player.visible {
   }
   .music-mini-player {
     right: 12px;
-    bottom: 76px;
+    bottom: var(--dock-clear);
   }
 }
 
@@ -1239,6 +2180,7 @@ body.tv-on #decorPanel,
 body.tv-on #shrimpPickerPanel,
 body.tv-on #viewPanel,
 body.tv-on #settingsPanel,
+body.tv-on #waterPanel,
 body.tv-on .orb-dock {
   visibility: hidden;
   pointer-events: none;
@@ -1900,6 +2842,23 @@ body.tv-on .music-item-tag {
   border-radius: 8px;
 }
 
+body.tv-on .music-item-grip {
+  width: 26px;
+  min-height: 44px;
+  color: var(--rl-text-dim);
+}
+
+body.tv-on .music-item-grip:hover:not(:disabled),
+body.tv-on .music-item-grip:focus-visible {
+  color: var(--rl-gold-text);
+  background: var(--rl-surface-3);
+}
+
+body.tv-on .music-item.dragging {
+  background: var(--rl-surface);
+  box-shadow: var(--rl-shadow-2), 0 0 0 1px var(--rl-border);
+}
+
 body.tv-on .music-item-act {
   width: 36px;
   height: 36px;
@@ -2130,4 +3089,39 @@ body.tv-on .music-mini-stop {
   body.tv-on .mb-left { order: 4; }
   /* 歌曲卡片維持 relative，左側光帶才會貼在卡片上，而不是整個畫面的左緣 */
   body.tv-on .mb-songs { order: 5; min-height: 360px; position: relative; }
+}
+
+/* =========================================================
+   無障礙收尾（放在檔案最後，才蓋得過上面同權重的規則）
+   ========================================================= */
+
+/* 頁面可以縮放後：按鈕連點兩下不要放大畫面（雙指縮放仍可用） */
+button,
+.pill-btn,
+.glass-orb {
+  touch-action: manipulation;
+}
+
+/* iOS：輸入框字小於 16px 時，點進去會自動放大整個畫面 */
+@media (hover: none), (pointer: coarse) {
+  input.rename-input,
+  body.tv-on input.rename-input {
+    font-size: 16px;
+  }
+}
+
+/* 系統設定「減少動態」：介面不再滑入、浮起或縮放，面板直接出現與消失
+   （3D 鏡頭的對應處理在 ada3d.js：關掉滑鼠視差與巡遊搖擺、切換視角直接切過去） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .glass-orb:hover,
+  .glass-orb:active,
+  .glass-orb:hover svg {
+    transform: none;
+  }
 }

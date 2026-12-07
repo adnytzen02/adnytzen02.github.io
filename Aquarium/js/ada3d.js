@@ -220,8 +220,8 @@
         this.bubbleInstancedMesh.renderOrder = 4;
         this.scene.add(this.bubbleInstancedMesh);
 
-        this.moltGeo = new THREE.SphereGeometry(1, 14, 10);
-        this.moltGeo.scale(13, 3.6, 2.4);
+        this.moltGeo = new THREE.SphereGeometry(1, 18, 12);
+        this.moltGeo.scale(15.2, 2.35, 1.65);
         this.moltMat = new THREE.MeshPhysicalMaterial({
           color: 0xf4fafa,
           roughness: 0.2,
@@ -364,6 +364,79 @@
       tex.wrapT = THREE.RepeatWrapping;
       this.sandTex = tex;
       return tex;
+    },
+
+    // 火山石：深灰黑、霧面、布滿小凹洞（貼圖同時當凹凸貼圖用）
+    getLavaStoneMaterial() {
+      if (this._lavaMat) return this._lavaMat;
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const g = c.getContext('2d');
+      g.fillStyle = '#4a4442';
+      g.fillRect(0, 0, 256, 256);
+      // 斑駁底色：偏紅褐與偏灰的雲斑
+      let seed = 7;
+      const rnd = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+      for (let i = 0; i < 70; i++) {
+        const x = rnd() * 256, y = rnd() * 256, r = 10 + rnd() * 34;
+        g.fillStyle = rnd() < 0.5 ? 'rgba(92, 70, 62, 0.22)' : 'rgba(40, 38, 38, 0.28)';
+        g.beginPath();
+        g.arc(x, y, r, 0, Math.PI * 2);
+        g.fill();
+      }
+      // 多孔：大小不一的黑色小孔，孔緣略亮
+      for (let i = 0; i < 520; i++) {
+        const x = rnd() * 256, y = rnd() * 256, r = 0.8 + Math.pow(rnd(), 2.2) * 5.2;
+        g.fillStyle = 'rgba(120, 108, 102, 0.35)';
+        g.beginPath();
+        g.arc(x + 0.6, y + 0.6, r + 0.8, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = 'rgba(14, 12, 12, 0.92)';
+        g.beginPath();
+        g.arc(x, y, r, 0, Math.PI * 2);
+        g.fill();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      this._lavaMat = new THREE.MeshStandardMaterial({
+        map: tex,
+        bumpMap: tex,
+        bumpScale: 1.8,
+        color: 0x6a625e,
+        roughness: 1.0,
+        metalness: 0.0,
+        flatShading: true
+      });
+      return this._lavaMat;
+    },
+
+    // 火山石幾何：Icosahedron（detail 4）＋3D 雜訊位移；高頻雜訊的低點往內凹，做出多孔感
+    createLavaStoneGeometry(seed = 1) {
+      const geo = new THREE.IcosahedronGeometry(1, 4);
+      const pos = geo.attributes.position;
+      const s0 = seed * 1.37 + 0.5;
+      // 便宜的 3D 平滑雜訊（幾個不同方向的正弦疊加，值域約 -1..1）
+      const n3 = (x, y, z, f) => (
+        Math.sin(x * f * 1.7 + s0) * Math.cos(y * f * 1.3 - s0 * 0.7)
+        + Math.sin(y * f * 2.1 + z * f * 0.9 + s0 * 1.9) * 0.6
+        + Math.cos(z * f * 1.9 - x * f * 0.8 + s0 * 2.3) * 0.5
+      ) / 2.1;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+        let r = 1 + n3(vx, vy, vz, 1.6) * 0.22 + n3(vx, vy, vz, 4.2) * 0.07;
+        const pore = n3(vz, vx, vy, 9.5);
+        if (pore > 0.42) r -= (pore - 0.42) * 0.22; // 小凹洞
+        const flat = vy < -0.35 ? 0.78 : 1; // 底部較平，放得穩
+        pos.setXYZ(i, vx * r, vy * r * flat * (vy > 0 ? 0.92 : 1), vz * r);
+      }
+      geo.computeVertexNormals();
+      return geo;
     },
 
     getSeiryuStoneTexture() {
@@ -878,17 +951,19 @@
 
       // 2. 無邊框超白玻璃裸缸切邊
       this.clearGroupChildren(this.rimlessTankGroup);
+      // 智能缸用接近純白的超白玻璃（不泛綠）；無框裸缸維持原本帶一點青綠的切邊
+      const smartGlass = state.tankStyle === 'smart';
       const glassSeamMat = new THREE.MeshPhysicalMaterial({
-        color: 0xaaf2e2,
-        emissive: 0x3b8f7e,
-        emissiveIntensity: 0.24,
+        color: smartGlass ? 0xe2edf2 : 0xaaf2e2,
+        emissive: smartGlass ? 0x5c707a : 0x3b8f7e,
+        emissiveIntensity: smartGlass ? 0.16 : 0.24,
         roughness: 0.06,
         clearcoat: 1.0,
         transparent: true,
         opacity: 0.72
       });
       const glassPaneMat = new THREE.MeshPhysicalMaterial({
-        color: 0xeafffc,
+        color: smartGlass ? 0xf4fbff : 0xeafffc,
         roughness: 0.03,
         clearcoat: 1.0,
         transparent: true,
@@ -1079,6 +1154,9 @@
         const diffY = App.getSubstrateY(diffX, diffZ) - 18;
         this.diffuserMesh.position.set(diffX, -diffY, diffZ);
       }
+
+      // 7. 智能缸套件（smarttank.js；無框裸缸時會整組隱藏）
+      if (typeof this.buildSmartTank === 'function') this.buildSmartTank();
     },
 
     createSunShaftTexture() {
@@ -1221,6 +1299,7 @@
       const weatheredTipMat = this.getDriftwoodMaterial('weathered');
       const darkRootMat = this.getDriftwoodMaterial('darkRoot');
 
+      this.woodMeshes = new Map();
       state.valleyWoods.forEach((vw, vIdx) => {
         const g = new THREE.Group();
         const dir = vw.side === 'left' ? 1 : -1;
@@ -1302,7 +1381,9 @@
 
         g.position.set(vw.x, baseY3D, vw.z);
         g.scale.set(sc, sc, sc);
+        g.rotation.y = vw.rot || 0;
         this.valleyWoodGroup.add(g);
+        this.woodMeshes.set(vw.id, { g });
       });
     },
 
@@ -1529,6 +1610,57 @@
 
     // 4. 夾岸不等邊三尊青龍石組 / 《青龍石山岳（Iwagumi）》九石群峰
     // 《黑岩山谷》層理黑岩：以 App.BlackRock 程序生成，幾何依參數快取（切換構圖、縮放視窗時重用）
+    // ---------- 自由造景：拖曳、旋轉、縮放時即時預覽（只改 3D 物件的位置，不重建） ----------
+    previewHardscape(kind, obj) {
+      if (!this.enabled || !obj) return;
+      if (kind === 'rock') {
+        const e = this.rockMeshes && this.rockMeshes.get(obj.id);
+        if (!e) return;
+        e.g.position.set(obj.x, obj.field ? -obj.baseY : -obj.y, obj.z);
+        e.g.rotation.y = obj.rot || 0;
+        e.g.scale.setScalar((obj.s || 1) / (e.s || 1));
+      } else if (kind === 'wood') {
+        const e = this.woodMeshes && this.woodMeshes.get(obj.id);
+        if (!e) return;
+        e.g.position.set(obj.x, -obj.y, obj.z);
+        e.g.rotation.y = obj.rot || 0;
+        e.g.scale.setScalar(obj.scale || 1);
+      } else if (kind === 'plant') {
+        const e = this.plantClusterMeshes && this.plantClusterMeshes.get(obj.id);
+        if (!e) return;
+        const dx = obj.x - e.cx, dz = obj.z - e.cz;
+        const hs = e.h > 0 ? obj.maxH / e.h : 1;
+        for (const p of e.parts) {
+          p.mesh.position.x = p.x + dx;
+          p.mesh.position.z = p.z + dz;
+          p.mesh.scale.y = hs;
+          p.mesh.visible = true;
+        }
+      }
+    },
+
+    // 被刪除的主景：在重建前先隱藏
+    hideHardscape(kind, id) {
+      const map = kind === 'rock' ? this.rockMeshes : (kind === 'wood' ? this.woodMeshes : this.plantClusterMeshes);
+      const e = map && map.get(id);
+      if (!e) return;
+      if (e.g) e.g.visible = false;
+      if (e.parts) e.parts.forEach((p) => { p.mesh.visible = false; });
+    },
+
+    // 編輯完成後只重建主景相關的 3D（石頭、碎石、流木、草毯、附生草、背景水草），不動桌面、玻璃與底床
+    rebuildHardscape3D() {
+      if (!this.enabled) return;
+      const tt = state.tankTop;
+      const th = state.tankBottom - tt;
+      const waterTopY = -(tt + th * 0.058);
+      this.rebuildSeiryuRocksAndPebbles();
+      this.rebuildValleyHeroWoods(waterTopY);
+      this.rebuildForegroundCarpet3D();
+      this.rebuildMidgroundEpiphytes3D();
+      this.rebuildBackgroundPlants3D();
+    },
+
     createBlackRockGroup(rock, idx) {
       const g = new THREE.Group();
       if (!App.BlackRock) return g;
@@ -1588,26 +1720,37 @@
       const stoneTex = this.getSeiryuStoneTexture();
       const isIwagumi = state.layoutStyle === 'iwagumi';
 
+      // 自由造景：記住每件主景對應的 3D 物件，拖曳時直接更新位置，不必整個重建
+      this.rockMeshes = new Map();
       state.rocks.forEach((rock, idx) => {
         if (rock.kind === 'black') {
-          this.rockGroup.add(this.createBlackRockGroup(rock, idx));
+          const bg = this.createBlackRockGroup(rock, idx);
+          this.rockGroup.add(bg);
+          this.rockMeshes.set(rock.id, { g: bg, s: rock.s || 1 });
           return;
         }
+        const noiseSeed = typeof rock.seed === 'number' ? rock.seed : idx;
         const g = new THREE.Group();
-        const geo = new THREE.DodecahedronGeometry(1, 2);
-        const pos = geo.attributes.position;
-        for (let i = 0; i < pos.count; i++) {
-          const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
-          const ridge = 1 + (isIwagumi ? 0.24 : 0.20) * Math.sin(vx * 4.6 + idx * 1.7) * Math.cos(vy * 3.8 - vz * 2.8);
-          const taperX = isIwagumi && vy > 0 ? (1 - vy * 0.28) : 1.0;
-          const peak = vy > 0 ? (1 + Math.pow(vy, 1.25) * (isIwagumi ? 0.38 : 0.28)) : 0.82;
-          pos.setXYZ(i, vx * ridge * taperX, vy * ridge * peak, vz * ridge * taperX);
+        let geo;
+        if (rock.lava) {
+          // 火山石：圓鈍不規則、表面布滿小孔（碰撞與青龍石相同，只換外觀）
+          geo = this.createLavaStoneGeometry(noiseSeed);
+        } else {
+          geo = new THREE.DodecahedronGeometry(1, 2);
+          const pos = geo.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+            const ridge = 1 + (isIwagumi ? 0.24 : 0.20) * Math.sin(vx * 4.6 + noiseSeed * 1.7) * Math.cos(vy * 3.8 - vz * 2.8);
+            const taperX = isIwagumi && vy > 0 ? (1 - vy * 0.28) : 1.0;
+            const peak = vy > 0 ? (1 + Math.pow(vy, 1.25) * (isIwagumi ? 0.38 : 0.28)) : 0.82;
+            pos.setXYZ(i, vx * ridge * taperX, vy * ridge * peak, vz * ridge * taperX);
+          }
+          geo.computeVertexNormals();
         }
-        geo.computeVertexNormals();
         const rz = rock.rz || Math.min(rock.rx, rock.ry) * (isIwagumi ? 0.86 : 0.90);
         geo.scale(rock.rx, rock.ry, rz);
 
-        const mat = new THREE.MeshStandardMaterial({
+        const mat = rock.lava ? this.getLavaStoneMaterial() : new THREE.MeshStandardMaterial({
           map: stoneTex,
           color: isIwagumi ? 0x849196 : 0x7e8a8d,
           roughness: 0.68,
@@ -1618,8 +1761,8 @@
         stone.rotation.z = rock.tilt || 0;
         g.add(stone);
 
-        // Iwagumi 主峰與副峰增加側翼層理岩脊，展現磅礴山岳劈裂感
-        if (isIwagumi && idx < 3) {
+        // 主峰與副峰增加側翼層理岩脊，展現磅礴山岳劈裂感（flank 屬性：刪掉其他石頭也不會移位）
+        if (rock.flank) {
           const flankGeo = new THREE.DodecahedronGeometry(1, 1);
           flankGeo.scale(rock.rx * 0.56, rock.ry * 0.58, Math.min(rock.rx, rock.ry) * 0.54);
           const flank = new THREE.Mesh(flankGeo, mat);
@@ -1648,7 +1791,9 @@
         }
 
         g.position.set(rock.x, -rock.y, typeof rock.z === 'number' ? rock.z : -20);
+        g.rotation.y = rock.rot || 0;
         this.rockGroup.add(g);
+        this.rockMeshes.set(rock.id, { g, s: rock.s || 1 });
       });
 
       this.clearGroupChildren(this.pebbleGroup);
@@ -1778,6 +1923,14 @@
       this.clearGroupChildren(this.bgPlantGroup);
       this.bgPlantBlades = [];
       this.stemSwayList = [];
+      // 草叢 id → 這叢所有網格與建立時的位置、高度（拖曳、調高度時即時預覽用）
+      this.plantClusterMeshes = new Map();
+      const regPlant = (id, mesh, cx, cz, h) => {
+        if (id === undefined || id === null) return;
+        let e = this.plantClusterMeshes.get(id);
+        if (!e) { e = { cx, cz, h, parts: [] }; this.plantClusterMeshes.set(id, e); }
+        e.parts.push({ mesh, x: mesh.position.x, z: mesh.position.z });
+      };
 
       const bladeMat = new THREE.MeshStandardMaterial({
         map: this.getMonocotBladeTexture(),
@@ -1795,6 +1948,8 @@
         mesh.rotation.y = ((idx % 5) - 2) * 0.18;
         this.bgPlantGroup.add(mesh);
         this.bgPlantBlades.push({ mesh, data: p });
+        const gc = p.clusterId !== undefined ? (state.grassClusters || []).find((c) => c.id === p.clusterId) : null;
+        if (gc) regPlant(gc.id, mesh, gc.x, gc.z, gc.maxH);
       });
 
       const stemMat = new THREE.MeshStandardMaterial({
@@ -1821,6 +1976,7 @@
           stemMesh.rotation.y = (i * 0.65 + ci) % Math.PI;
           this.bgPlantGroup.add(stemMesh);
           this.stemSwayList.push({ mesh: stemMesh, height: sh, phase: ci * 0.9 + i * 0.45 });
+          regPlant(cl.id, stemMesh, cl.x, cl.z, cl.maxH);
         }
       });
     },
@@ -2499,14 +2655,18 @@
         new THREE.Vector3(10, 162, -12),
         new THREE.Vector3(22, 145, -24)
       ]);
-      group.add(new THREE.Mesh(new THREE.TubeGeometry(intakeCurve, 24, 5.5, 14, false), glassMat));
+      const intakeTube = new THREE.Mesh(new THREE.TubeGeometry(intakeCurve, 24, 5.5, 14, false), glassMat);
+      intakeTube.userData.lilyGlass = true; // 智能缸時隱藏
+      group.add(intakeTube);
 
       const lilyCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(28, 156, 8),
         new THREE.Vector3(28, 108, 8),
         new THREE.Vector3(12, 94, 8)
       ]);
-      group.add(new THREE.Mesh(new THREE.TubeGeometry(lilyCurve, 18, 5.2, 14, false), glassMat));
+      const lilyTube = new THREE.Mesh(new THREE.TubeGeometry(lilyCurve, 18, 5.2, 14, false), glassMat);
+      lilyTube.userData.lilyGlass = true;
+      group.add(lilyTube);
 
       const bellPts = [
         new THREE.Vector2(5.2, 0),
@@ -2519,6 +2679,7 @@
       bellGeo.rotateZ(Math.PI * 0.48);
       const bell = new THREE.Mesh(bellGeo, glassMat);
       bell.position.set(12, 94, 8);
+      bell.userData.lilyGlass = true;
       group.add(bell);
 
       return group;
@@ -2633,24 +2794,24 @@
       c.height = 128;
       const g = c.getContext('2d');
 
-      // 還原微距照片真實米蝦複眼：金褐／灰銅色小眼蜂巢角膜 + 深褐黑中央假瞳孔 (Pseudopupil)
-      const rad = g.createRadialGradient(64, 64, 6, 64, 64, 62);
-      rad.addColorStop(0.0, '#120e0c');
-      rad.addColorStop(0.28, '#261e18');
-      rad.addColorStop(0.55, '#7e6d59');
-      rad.addColorStop(0.84, '#9b8972');
-      rad.addColorStop(1.0, '#6e5f4d');
+      // 還原微距照片真實米蝦／大和藻蝦複眼：深邃烏亮黑曜色核心 + 邊緣極細暗琥珀銅色六角小眼折射
+      const rad = g.createRadialGradient(64, 64, 8, 64, 64, 63);
+      rad.addColorStop(0.0, '#050404');
+      rad.addColorStop(0.46, '#0d0a08');
+      rad.addColorStop(0.76, '#231b14');
+      rad.addColorStop(0.92, '#3a2d21');
+      rad.addColorStop(1.0, '#1c1510');
       g.fillStyle = rad;
       g.fillRect(0, 0, 128, 128);
 
-      // 微距六角小眼網格質感 (Ommatidia facets)
-      g.strokeStyle = 'rgba(42, 34, 26, 0.28)';
-      g.lineWidth = 0.8;
+      // 微距暗金褐六角小眼網格質感 (Ommatidia facets)
+      g.strokeStyle = 'rgba(132, 106, 78, 0.16)';
+      g.lineWidth = 0.75;
       for (let y = 4; y < 124; y += 6) {
         for (let x = 4; x < 124; x += 6) {
           const ox = x + ((y / 6) % 2) * 3;
           g.beginPath();
-          g.arc(ox, y, 2.4, 0, Math.PI * 2);
+          g.arc(ox, y, 2.3, 0, Math.PI * 2);
           g.stroke();
         }
       }
@@ -2658,10 +2819,10 @@
       const tex = new THREE.CanvasTexture(c);
       this.compoundEyeMat = new THREE.MeshPhysicalMaterial({
         map: tex,
-        roughness: 0.08,
-        metalness: 0.05,
+        roughness: 0.06,
+        metalness: 0.04,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.04
+        clearcoatRoughness: 0.03
       });
       return this.compoundEyeMat;
     },
@@ -2999,9 +3160,103 @@
       for (let i = 0; i < pos.count; i++) {
         const wx = (pos.getX(i) + offsetX) / Math.max(0.8, bodyLenX);
         const wy = pos.getY(i) + offsetY;
-        uv.setXY(i, Math.max(0.02, Math.min(0.98, (wx + 20.5) / 34.5)), Math.max(0.02, Math.min(0.98, (wy + 3.9) / 9.8)));
+        // X 範圍 [-20.2 .. +17.2] -> U [0.02 .. 0.98]；Y 範圍 [+3.55 背脊 .. -2.15 腹裙] -> V [0.98 .. 0.04]（Three.js CanvasTexture flipY=true，V=1 對應畫布頂端背線！）
+        uv.setXY(
+          i,
+          Math.max(0.02, Math.min(0.98, (wx + 20.4) / 35.2)),
+          Math.max(0.03, Math.min(0.98, (wy + 2.25) / 5.95))
+        );
       }
       uv.needsUpdate = true;
+    },
+
+    // 流線覆瓦甲殼橫截面放樣建模器：消除傳統球體極點縮腰（串珠感），塑造真實米蝦修長圓筒側扁身形！
+    // sections 每列為 [x, yTop, yBot, halfW, skirtDrop]，x 由前(+X)往後(-X)排列
+    buildShrimpShellGeo(sections, radialSegs, bodyLenX, superPow = 0.86) {
+      const K = sections.length;
+      const W = radialSegs + 1;
+      const vCount = K * W + 2;
+      const pos = new Float32Array(vCount * 3);
+      const uv = new Float32Array(vCount * 2);
+      const idx = new Uint16Array(((K - 1) * radialSegs * 2 + radialSegs * 2) * 3);
+
+      for (let k = 0; k < K; k++) {
+        const [sx, yTop, yBot, halfW, skirtDrop = 0] = sections[k];
+        const xScaled = sx * bodyLenX;
+        const yMid = (yTop + yBot) * 0.5;
+        const hUp = Math.max(0.05, (yTop - yBot) * 0.5);
+        const hDn = hUp;
+
+        for (let j = 0; j <= radialSegs; j++) {
+          const th = ((j % radialSegs) / radialSegs) * Math.PI * 2;
+          const c = Math.cos(th);
+          const sn = Math.sin(th);
+          const absC = Math.abs(c);
+          const absSn = Math.abs(sn);
+
+          let py = yMid + (sn >= 0 ? hUp : hDn) * Math.sign(sn) * Math.pow(absSn, superPow);
+          let pz = halfW * Math.sign(c) * Math.pow(absC, superPow);
+
+          // 兩側腹甲／鰓蓋下緣自然垂覆成拱形護裙（腹底中央微凹容納步足與泳足）
+          if (skirtDrop > 0 && sn < 0.15) {
+            const downT = Math.min(1, (0.15 - sn) / 1.15);
+            const sideArch = Math.pow(absC, 0.58);
+            py -= skirtDrop * downT * sideArch;
+            py += skirtDrop * 0.24 * downT * (1 - sideArch);
+          }
+
+          const o = (k * W + j) * 3;
+          pos[o] = xScaled;
+          pos[o + 1] = py;
+          pos[o + 2] = pz;
+        }
+      }
+
+      let t = 0;
+      for (let k = 0; k < K - 1; k++) {
+        for (let j = 0; j < radialSegs; j++) {
+          const a = k * W + j, b = (k + 1) * W + j, c = (k + 1) * W + j + 1, d = k * W + j + 1;
+          idx[t++] = a; idx[t++] = c; idx[t++] = b;
+          idx[t++] = a; idx[t++] = d; idx[t++] = c;
+        }
+      }
+
+      // 前後端平滑微縮封口
+      for (const [k, ci, isFront] of [[0, K * W, true], [K - 1, K * W + 1, false]]) {
+        let cx = 0, cy = 0, cz = 0;
+        for (let j = 0; j < radialSegs; j++) {
+          const o = (k * W + j) * 3;
+          cx += pos[o]; cy += pos[o + 1]; cz += pos[o + 2];
+        }
+        pos[ci * 3] = cx / radialSegs + (isFront ? 0.06 : -0.06) * bodyLenX;
+        pos[ci * 3 + 1] = cy / radialSegs;
+        pos[ci * 3 + 2] = cz / radialSegs;
+        for (let j = 0; j < radialSegs; j++) {
+          const a = k * W + j, b = k * W + j + 1;
+          if (isFront) { idx[t++] = ci; idx[t++] = b; idx[t++] = a; }
+          else { idx[t++] = ci; idx[t++] = a; idx[t++] = b; }
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      geo.computeVertexNormals();
+
+      // 焊接圓周接縫 (j=0 與 j=radialSegs) 法線，確保背腹甲面完全光滑無摺痕
+      const nrm = geo.attributes.normal.array;
+      for (let k = 0; k < K; k++) {
+        const s = (k * W) * 3, e = (k * W + radialSegs) * 3;
+        const nx = nrm[s] + nrm[e], ny = nrm[s + 1] + nrm[e + 1], nz = nrm[s + 2] + nrm[e + 2];
+        const len = Math.hypot(nx, ny, nz) || 1;
+        nrm[s] = nrm[e] = nx / len;
+        nrm[s + 1] = nrm[e + 1] = ny / len;
+        nrm[s + 2] = nrm[e + 2] = nz / len;
+      }
+      geo.attributes.normal.needsUpdate = true;
+      this.applyAnatomicalUVs(geo, 0, 0, bodyLenX);
+      return geo;
     },
 
     createTaperedFilamentGeo(curve, tubularSegs, rStart, rEnd, radialSegs = 5) {
@@ -3222,7 +3477,116 @@
       });
     },
 
+    // 卵團幾何：約 22 顆小球合併成一個幾何（所有母蝦共用）
+    getEggClutchGeometry() {
+      if (this.eggClutchGeo) return this.eggClutchGeo;
+      const ball = new THREE.SphereGeometry(0.46, 7, 5);
+      const bp = ball.attributes.position.array;
+      const bn = ball.attributes.normal.array;
+      const bi = ball.index.array;
+      const N = 22;
+      const vc = bp.length / 3;
+      const pos = new Float32Array(bp.length * N);
+      const nor = new Float32Array(bn.length * N);
+      const idx = new Uint16Array(bi.length * N);
+      let seed = 7;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      for (let k = 0; k < N; k++) {
+        // 沿腹部前後分布，左右兩串、略往下垂
+        const t = k / (N - 1);
+        const ox = (t - 0.5) * 7.2 + (rnd() - 0.5) * 0.6;
+        const side = k % 2 === 0 ? 1 : -1;
+        const oz = side * (0.42 + rnd() * 0.38);
+        const oy = -Math.sin(t * Math.PI) * 0.55 - rnd() * 0.3;
+        const sc = 0.85 + rnd() * 0.3;
+        for (let v = 0; v < vc; v++) {
+          const o = (k * vc + v) * 3;
+          pos[o] = bp[v * 3] * sc + ox;
+          pos[o + 1] = bp[v * 3 + 1] * sc + oy;
+          pos[o + 2] = bp[v * 3 + 2] * sc + oz;
+          nor[o] = bn[v * 3];
+          nor[o + 1] = bn[v * 3 + 1];
+          nor[o + 2] = bn[v * 3 + 2];
+        }
+        for (let i = 0; i < bi.length; i++) idx[k * bi.length + i] = bi[i] + k * vc;
+      }
+      ball.dispose();
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      this.eggClutchGeo = g;
+      return g;
+    },
+
+    // 卵的顏色依品種（米蝦偏黃綠、水晶蝦偏深褐）
+    getEggMaterial(speciesKey) {
+      if (!this.eggMatCache) this.eggMatCache = new Map();
+      if (this.eggMatCache.has(speciesKey)) return this.eggMatCache.get(speciesKey);
+      const colors = {
+        cherry: 0xd9b23c, greenJade: 0x9fbe3c, blueVelvet: 0xa6b44a, golden: 0xe3c35c,
+        wild: 0x707a3c, crystal: 0x47402c, amano: 0x7c6c3c, tennis: 0x8c6e3c
+      };
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: colors[speciesKey] || 0xb9a046,
+        roughness: 0.3,
+        clearcoat: 0.6,
+        transparent: true,
+        opacity: 0.9
+      });
+      this.eggMatCache.set(speciesKey, mat);
+      return mat;
+    },
+
+    // 移除一隻蝦的模型：釋放只有牠在用的幾何與材質（其他蝦還在用的、共用快取的不動）
+    disposeShrimpMesh(mesh) {
+      const inUse = new Set();
+      for (const [, other] of this.meshes) {
+        if (other === mesh) continue;
+        other.traverse((o) => {
+          if (o.geometry) inUse.add(o.geometry);
+          if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => inUse.add(m));
+        });
+      }
+      const keep = new Set([this.shadowDiscGeo, this.shadowDiscMat, this.scaleMat, this.pleoExopodGeo, this.pleoEndopodGeo, this.eggClutchGeo]);
+      if (this.eggMatCache) this.eggMatCache.forEach((m) => keep.add(m));
+      const isShared = (x) => Boolean(x && x.userData && x.userData.shared);
+      mesh.traverse((o) => {
+        if (o.geometry && !inUse.has(o.geometry) && !keep.has(o.geometry) && !isShared(o.geometry)) o.geometry.dispose();
+        if (o.material) {
+          (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+            if (inUse.has(m) || keep.has(m) || isShared(m)) return;
+            if (m.map && !isShared(m.map)) m.map.dispose();
+            m.dispose();
+          });
+        }
+      });
+    },
+
+    // 泳足羽毛葉幾何（所有蝦共用）
+    ensurePleopodGeos() {
+      if (this.pleoExopodGeo) return;
+      const makeFeatherGeo = (w, h, curveBack) => {
+        const fg = new THREE.PlaneGeometry(w, h, 3, 7);
+        fg.translate(0, -h * 0.5, 0);
+        const fp = fg.attributes.position;
+        for (let k = 0; k < fp.count; k++) {
+          const yn = Math.max(0, Math.min(1, -fp.getY(k) / h));
+          fp.setX(k, fp.getX(k) + Math.pow(yn, 1.45) * -curveBack);
+          fp.setZ(k, Math.sin(yn * Math.PI) * 0.18);
+        }
+        fg.computeVertexNormals();
+        return fg;
+      };
+      this.pleoExopodGeo = makeFeatherGeo(0.98, 3.15, 0.56);
+      this.pleoEndopodGeo = makeFeatherGeo(0.74, 2.38, 0.36);
+    },
+
     createShrimpMesh(shrimp) {
+      // 網球蝦：專用的程序化模型與動畫（js/tennis3d.js）；沒載入時沿用通用模型
+      if (shrimp.speciesKey === 'tennis' && typeof this.createTennisShrimpMesh === 'function') {
+        return this.createTennisShrimpMesh(shrimp);
+      }
       const speciesKey = shrimp.speciesKey;
       const isFemale = shrimp.gender === 'F';
       const grade = shrimp.crystalGrade || 'tiger';
@@ -3270,36 +3634,24 @@
         });
       }
 
-      // 依參考照片精準校正公母米蝦身形比例：母蝦緊湊豐腴、抱卵圓腹下擺飽滿；公蝦修長流線！
-      const bodyLenX = isFemale ? 0.94 : 1.02;
-      const latSlim = isFemale ? 1.04 : 0.85;
+      // 依真實微距實拍照片（大和藻蝦／極火玫瑰蝦）校正修長流線身形比例：
+      // 長高比約 6.0:1（抱卵母蝦）至 6.7:1（修長公蝦），徹底消除臃腫球感與頭腹串珠縮腰！
+      const bodyLenX = isFemale ? 0.97 : 1.03;
+      const latSlim = isFemale ? 1.04 : 0.88;
 
-      // 1. 精雕緊湊飽滿頭胸甲
-      const headCenterX = 6.15 * bodyLenX, headCenterY = 1.56;
-      const headGeo = new THREE.SphereGeometry(1, 28, 20);
-      const hPos = headGeo.attributes.position;
-      const headRx = 6.55 * bodyLenX, headRy = isFemale ? 4.06 : 3.34, headRz = isFemale ? 2.46 : 1.94;
-      for (let i = 0; i < hPos.count; i++) {
-        const ux = hPos.getX(i), uy = hPos.getY(i), uz = hPos.getZ(i);
-        const frontT = Math.max(0, (ux + 0.15) / 1.15);
-        const noseTaperY = 1 - 0.48 * Math.pow(frontT, 1.30);
-        const noseTaperZ = 1 - 0.56 * Math.pow(frontT, 1.20);
-        const gillCheek = uy < 0.08 ? Math.pow(Math.abs(uz), 0.68) * (1 - Math.abs(ux + 0.08) * 0.50) * (isFemale ? 0.78 : 0.56) : 0;
-        const cervicalGroove = (uy > 0.25 && Math.abs(ux - 0.14) < 0.24)
-          ? -0.14 * Math.cos(((ux - 0.14) / 0.24) * Math.PI * 0.5)
-          : 0;
-        const rearLap = ux < -0.55 ? (1 + (-ux - 0.55) * 0.12) : 1.0;
-        hPos.setXYZ(
-          i,
-          ux * headRx,
-          uy * headRy * noseTaperY - gillCheek + cervicalGroove - ux * 0.28,
-          uz * headRz * noseTaperZ * rearLap
-        );
-      }
-      headGeo.computeVertexNormals();
-      this.applyAnatomicalUVs(headGeo, headCenterX, headCenterY, bodyLenX);
+      // 1. 一體放樣流線側扁頭胸甲（後緣呈圓筒套筒狀自然覆蓋第一腹節，背線平順前傾、帶有真實微頸溝）
+      const carapaceSections = [
+        // [x, yTop, yBot, halfW, skirtDrop]
+        [13.15, 2.18,  0.42, 0.56 * latSlim, 0.00],
+        [12.25, 2.48, -0.26, 1.02 * latSlim, 0.08],
+        [10.45, 2.86, -0.84, 1.46 * latSlim, isFemale ? 0.24 : 0.14],
+        [ 8.15, 3.10, -1.08, 1.70 * latSlim, isFemale ? 0.40 : 0.22],
+        [ 5.45, 3.32, -1.16, 1.82 * latSlim, isFemale ? 0.50 : 0.28],
+        [ 2.45, 3.36, -1.12, 1.78 * latSlim, isFemale ? 0.44 : 0.24],
+        [ 0.35, 3.28, -0.98, 1.72 * latSlim, isFemale ? 0.32 : 0.18]
+      ];
+      const headGeo = this.buildShrimpShellGeo(carapaceSections, 26, bodyLenX, 0.86);
       const headMesh = new THREE.Mesh(headGeo, shellMat);
-      headMesh.position.set(headCenterX, headCenterY, 0);
       headMesh.renderOrder = 2.15;
       bodyGroup.add(headMesh);
 
@@ -3320,30 +3672,30 @@
       const translucency = translucencyMap[speciesKey] ?? 0.45;
       const subsurfaceMat = this.createSubsurfaceCoreMaterial(speciesKey, translucency);
 
-      // 頭胸甲與腹部內部透光玉肉核心（逆光與月光夜燈下自然透亮，襯托前方內臟與背鞍微影！）
+      // 頭胸甲內部透光玉肉核心（向頭胸甲幾何中心微縮包裹，絕不穿出外殼）
       const headSubMesh = new THREE.Mesh(headGeo, subsurfaceMat);
-      headSubMesh.position.set(headCenterX, headCenterY, 0);
-      headSubMesh.scale.set(0.96, 0.94, 0.92);
+      headSubMesh.position.set(6.75 * bodyLenX * 0.06, 1.10 * 0.08, 0);
+      headSubMesh.scale.set(0.94, 0.90, 0.88);
       headSubMesh.renderOrder = 1.0;
       bodyGroup.add(headSubMesh);
 
       const organOpacity = Math.min(0.84, 0.14 + translucency * 0.68);
       // (a) 前中段胃囊（Gastric Mill）與肝胰腺（Hepatopancreas）雙葉微影
       const gastricGeo = new THREE.SphereGeometry(1, 12, 10);
-      gastricGeo.scale(1.35 * bodyLenX, 0.96, 0.78);
+      gastricGeo.scale(1.16 * bodyLenX, 0.72, 0.62);
       const gastricMesh = new THREE.Mesh(gastricGeo, new THREE.MeshLambertMaterial({
         color: (speciesKey === 'amano' || speciesKey === 'wild') ? 0x382c1e : pal.inner,
         transparent: true,
         opacity: organOpacity * 0.88,
         depthWrite: false
       }));
-      gastricMesh.position.set(8.6 * bodyLenX, 1.72, 0);
-      gastricMesh.rotation.z = -0.18;
+      gastricMesh.position.set(9.25 * bodyLenX, 1.54, 0);
+      gastricMesh.rotation.z = -0.16;
       gastricMesh.renderOrder = 1.2;
       bodyGroup.add(gastricMesh);
 
       const hepatoGeo = new THREE.SphereGeometry(1, 14, 10);
-      hepatoGeo.scale((isFemale ? 2.35 : 2.65) * bodyLenX, isFemale ? 1.38 : 1.25, isFemale ? 1.06 : 0.94);
+      hepatoGeo.scale((isFemale ? 2.12 : 2.34) * bodyLenX, isFemale ? 1.00 : 0.90, isFemale ? 0.86 : 0.76);
       const hepatoColor = (speciesKey === 'amano' || speciesKey === 'wild') ? 0x6e4f26 : pal.inner;
       const hepatoMesh = new THREE.Mesh(hepatoGeo, new THREE.MeshLambertMaterial({
         color: hepatoColor,
@@ -3353,116 +3705,168 @@
         opacity: organOpacity * 0.82,
         depthWrite: false
       }));
-      hepatoMesh.position.set(6.35 * bodyLenX, 1.52, 0);
-      hepatoMesh.rotation.z = -0.08;
+      hepatoMesh.position.set(6.45 * bodyLenX, 1.38, 0);
+      hepatoMesh.rotation.z = -0.06;
       hepatoMesh.renderOrder = 1.2;
       bodyGroup.add(hepatoMesh);
 
-      // (b) 母蝦專屬：彎月馬鞍形卵巢「背鞍（Ovarian Saddle）」微影（緊貼頭胸甲後背並向兩側自然垂覆）
+      // (b) 母蝦專屬：彎月馬鞍形卵巢「背鞍（Ovarian Saddle）」微影（緊貼流線頭胸甲後背內壁）
       let saddleMesh = null;
       if (isFemale) {
         const saddleGeo = new THREE.SphereGeometry(1, 18, 12);
         const sPos = saddleGeo.attributes.position;
         for (let i = 0; i < sPos.count; i++) {
           const ux = sPos.getX(i), uy = sPos.getY(i), uz = sPos.getZ(i);
-          // 雕塑馬鞍弧度：背脊飽滿、兩側向下包覆肝胰腺後緣、前後漸尖呈彎月狀
-          const saddleWrapY = -Math.pow(Math.abs(uz), 1.35) * 1.12;
+          const saddleWrapY = -Math.pow(Math.abs(uz), 1.35) * 0.86;
           const taperX = 1 - Math.abs(ux) * 0.18;
           sPos.setXYZ(
             i,
-            ux * 3.25 * bodyLenX,
-            uy * 0.92 * taperX + saddleWrapY + Math.cos(ux * 1.2) * 0.28,
-            uz * 1.52 * taperX
+            ux * 2.85 * bodyLenX,
+            uy * 0.68 * taperX + saddleWrapY + Math.cos(ux * 1.2) * 0.20,
+            uz * 1.24 * taperX
           );
         }
         saddleGeo.computeVertexNormals();
         saddleMesh = new THREE.Mesh(saddleGeo, this.getOvarianSaddleMaterial(speciesKey, translucency));
-        saddleMesh.position.set(3.35 * bodyLenX, 2.58, 0);
-        saddleMesh.rotation.z = 0.08;
+        saddleMesh.position.set(3.40 * bodyLenX, 2.34, 0);
+        saddleMesh.rotation.z = 0.06;
         saddleMesh.renderOrder = 1.22;
         bodyGroup.add(saddleMesh);
       }
 
-      // 2. 精緻緊湊短劍額角（符合照片中極火玫瑰蝦小巧秀氣的前鼻比例！）
-      const rostrumLen = 6.0 * bodyLenX;
+      // 2. 秀氣柳葉短劍額角（自頭胸甲前背脊平順前伸、微帶上揚鋸齒，與眼窩構成真實米蝦清秀吻部）
+      const rostrumLen = 5.65 * bodyLenX;
       const rostrumGeo = new THREE.SphereGeometry(1, 20, 12);
       const rPos = rostrumGeo.attributes.position;
       for (let i = 0; i < rPos.count; i++) {
         const nx = (rPos.getX(i) + 1) * 0.5;
         const uy = rPos.getY(i), uz = rPos.getZ(i);
-        const taper = Math.pow(1 - nx, 0.78);
-        const dorsalTeeth = (uy > 0.18 && nx > 0.08 && nx < 0.88)
-          ? Math.max(0, Math.sin(nx * Math.PI * 10)) * 0.18 * (1 - nx * 0.35)
+        const taper = Math.pow(1 - nx, 0.84);
+        const dorsalTeeth = (uy > 0.18 && nx > 0.10 && nx < 0.88)
+          ? Math.max(0, Math.sin(nx * Math.PI * 10)) * 0.13 * (1 - nx * 0.35)
           : 0;
-        const archLine = -nx * 0.46 + Math.pow(nx, 2.2) * 0.26;
+        const archLine = -nx * 0.34 + Math.pow(nx, 2.15) * 0.24;
         rPos.setXYZ(
           i,
           nx * rostrumLen,
-          uy * (0.78 * taper + 0.04) + archLine + dorsalTeeth,
-          uz * (0.28 * taper + 0.02)
+          uy * (0.54 * taper + 0.03) + archLine + dorsalTeeth,
+          uz * (0.20 * taper + 0.018)
         );
       }
       rostrumGeo.computeVertexNormals();
-      this.applyAnatomicalUVs(rostrumGeo, 11.0 * bodyLenX, 1.88, bodyLenX);
+      this.applyAnatomicalUVs(rostrumGeo, 11.95 * bodyLenX, 2.26, bodyLenX);
       const rostrumMesh = new THREE.Mesh(rostrumGeo, shellMat);
-      rostrumMesh.position.set(11.0 * bodyLenX, 1.88, 0);
+      rostrumMesh.position.set(11.95 * bodyLenX, 2.26, 0);
       rostrumMesh.renderOrder = 2;
       bodyGroup.add(rostrumMesh);
 
-      const pedSegGeo = new THREE.CylinderGeometry(0.15, 0.22, 3.1 * bodyLenX, 7);
+      const pedSegGeo = new THREE.CylinderGeometry(0.12, 0.18, 2.85 * bodyLenX, 7);
       pedSegGeo.rotateZ(-Math.PI / 2);
-      const maxillipedGeo = new THREE.CylinderGeometry(0.05, 0.12, 3.4 * bodyLenX, 6);
-      maxillipedGeo.rotateZ(-Math.PI / 2 + 0.32);
+      const maxillipedGeo = new THREE.CylinderGeometry(0.045, 0.10, 3.1 * bodyLenX, 6);
+      maxillipedGeo.rotateZ(-Math.PI / 2 + 0.30);
       [-1, 1].forEach((side) => {
         const ped = new THREE.Mesh(pedSegGeo, matLeg);
-        ped.position.set(12.8 * bodyLenX, 1.22, side * 0.45);
-        ped.rotation.y = -side * 0.09;
-        ped.rotation.z = -0.10;
+        ped.position.set(13.05 * bodyLenX, 1.42, side * 0.38);
+        ped.rotation.y = -side * 0.08;
+        ped.rotation.z = -0.08;
         bodyGroup.add(ped);
 
-        const pedRing = new THREE.Mesh(new THREE.SphereGeometry(0.17, 6, 6), matWhiteTip);
-        pedRing.position.set(14.2 * bodyLenX, 1.06, side * 0.58);
+        const pedRing = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), matWhiteTip);
+        pedRing.position.set(14.35 * bodyLenX, 1.30, side * 0.48);
         bodyGroup.add(pedRing);
 
         const mxp = new THREE.Mesh(maxillipedGeo, matLeg);
-        mxp.position.set(11.6 * bodyLenX, 0.08, side * 0.52);
-        mxp.rotation.y = -side * 0.12;
+        mxp.position.set(11.85 * bodyLenX, 0.36, side * 0.44);
+        mxp.rotation.y = -side * 0.10;
         bodyGroup.add(mxp);
       });
 
-      // 3. 覆瓦狀層疊六節腹甲（母蝦呈現照片中飽滿深圓弧抱卵腹裙，公蝦修長平順！）
-      const somiteDefs = [
-        { x: -0.35, y: 1.92, rx: 2.82, ry: 3.55, rz: 2.12, skirt: isFemale ? 1.65 : 0.72, rot: -0.05, secondSkirt: false, peduncle: false },
-        { x: -3.65, y: 2.28, rx: 3.58, ry: 3.82, rz: 2.26, skirt: isFemale ? 2.75 : 1.28, rot:  0.06, secondSkirt: true,  peduncle: false },
-        { x: -7.20, y: 2.12, rx: 2.95, ry: 3.38, rz: 1.92, skirt: isFemale ? 1.95 : 0.88, rot:  0.16, secondSkirt: false, peduncle: false },
-        { x: -10.4, y: 1.72, rx: 2.58, ry: 2.66, rz: 1.56, skirt: isFemale ? 0.68 : 0.42, rot:  0.19, secondSkirt: false, peduncle: false },
-        { x: -13.3, y: 1.32, rx: 2.28, ry: 2.06, rz: 1.26, skirt: 0.20,                   rot:  0.14, secondSkirt: false, peduncle: false },
-        { x: -16.5, y: 1.16, rx: 3.08, ry: 1.48, rz: 0.94, skirt: 0.0,                    rot: -0.06, secondSkirt: false, peduncle: true  }
+      // 3. 覆瓦狀連續漸收六節流線腹甲（第 2~3 節自然微拱背弧 + 母蝦溫潤第 2 腹節圓裙 + 修長圓筒第 6 腹節尾柄！）
+      const s2Skirt = isFemale ? 1.12 : 0.40;
+      const somiteSectionList = [
+        // 第 1 腹節：前端收納於頭胸甲後套筒內，後緣覆疊第 2 腹節
+        {
+          order: 2.0,
+          sections: [
+            [ 0.85, 3.22, -0.88, 1.62 * latSlim, isFemale ? 0.26 : 0.14],
+            [-0.75, 3.34, -0.94, 1.68 * latSlim, isFemale ? 0.54 : 0.24],
+            [-2.35, 3.42, -0.96, 1.71 * latSlim, isFemale ? 0.58 : 0.26]
+          ]
+        },
+        // 第 2 腹節：經典米蝦馬鞍型圓潤側甲（前後覆蓋第 1、3 腹節，母蝦護卵腹裙飽滿優雅而不臃腫）
+        {
+          order: 2.12,
+          sections: [
+            [-1.75, 3.39, -0.94, 1.68 * latSlim, s2Skirt * 0.58],
+            [-3.75, 3.48, -1.00, 1.76 * latSlim, s2Skirt],
+            [-5.75, 3.44, -0.95, 1.66 * latSlim, s2Skirt * 0.64]
+          ]
+        },
+        // 第 3 腹節：Caridina / Neocaridina 自然微拱背脊最高轉折處
+        {
+          order: 2.02,
+          sections: [
+            [-5.25, 3.43, -0.92, 1.61 * latSlim, isFemale ? 0.66 : 0.26],
+            [-7.15, 3.34, -0.84, 1.54 * latSlim, isFemale ? 0.74 : 0.28],
+            [-9.05, 3.12, -0.72, 1.45 * latSlim, isFemale ? 0.52 : 0.20]
+          ]
+        },
+        // 第 4 腹節：向尾端平滑斜收
+        {
+          order: 2.0,
+          sections: [
+            [ -8.60, 3.10, -0.68, 1.41 * latSlim, isFemale ? 0.34 : 0.14],
+            [-10.35, 2.88, -0.54, 1.31 * latSlim, isFemale ? 0.28 : 0.12],
+            [-12.10, 2.64, -0.40, 1.20 * latSlim, isFemale ? 0.18 : 0.08]
+          ]
+        },
+        // 第 5 腹節：緊緻圓潤過渡至尾柄
+        {
+          order: 2.0,
+          sections: [
+            [-11.70, 2.62, -0.38, 1.16 * latSlim, 0.08],
+            [-13.35, 2.38, -0.24, 1.05 * latSlim, 0.06],
+            [-14.95, 2.14, -0.10, 0.94 * latSlim, 0.02]
+          ]
+        },
+        // 第 6 腹節：真實米蝦標誌性的修長纖細圓筒狀尾柄（Peduncle）
+        {
+          order: 2.0,
+          sections: [
+            [-14.60, 2.11, -0.08, 0.91 * latSlim, 0.0],
+            [-17.10, 1.88,  0.05, 0.77 * latSlim, 0.0],
+            [-19.55, 1.66,  0.16, 0.64 * latSlim, 0.0]
+          ]
+        }
       ];
+
       const abdomenPivot = new THREE.Group();
       bodyGroup.add(abdomenPivot);
 
-      // 腹部半透明肌理透光核 + 貫穿背側的細長腸線剪影（大和藻蝦與黑殼蝦逆光下最經典的真實解剖細節！）
+      // 腹部半透明肌理透光核 + 貫穿背側的細長腸線剪影（精準收束於修長新腹甲內）
       if (translucency > 0.22) {
         const abdCoreCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(0.2 * bodyLenX, 1.95, 0),
-          new THREE.Vector3(-5.8 * bodyLenX, 2.15, 0),
-          new THREE.Vector3(-11.8 * bodyLenX, 1.62, 0),
-          new THREE.Vector3(-16.8 * bodyLenX, 1.18, 0)
+          new THREE.Vector3(0.35 * bodyLenX, 1.24, 0),
+          new THREE.Vector3(-5.6 * bodyLenX, 1.34, 0),
+          new THREE.Vector3(-11.8 * bodyLenX, 1.14, 0),
+          new THREE.Vector3(-18.4 * bodyLenX, 0.92, 0)
         ]);
-        const abdSubMesh = new THREE.Mesh(this.createTaperedFilamentGeo(abdCoreCurve, 14, isFemale ? 2.35 : 1.95, 0.82, 8), subsurfaceMat);
-        abdSubMesh.scale.set(1, 1.08, 0.76);
+        const abdSubMesh = new THREE.Mesh(
+          this.createTaperedFilamentGeo(abdCoreCurve, 14, isFemale ? 1.30 : 1.14, 0.46, 8),
+          subsurfaceMat
+        );
+        abdSubMesh.scale.set(1, 1.05, 0.78);
         abdSubMesh.renderOrder = 1.0;
         abdomenPivot.add(abdSubMesh);
 
         const gutCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(1.6 * bodyLenX, 2.52, 0),
-          new THREE.Vector3(-4.2 * bodyLenX, 2.98, 0),
-          new THREE.Vector3(-10.5 * bodyLenX, 2.28, 0),
-          new THREE.Vector3(-17.2 * bodyLenX, 1.36, 0)
+          new THREE.Vector3(1.6 * bodyLenX, 2.54, 0),
+          new THREE.Vector3(-4.5 * bodyLenX, 2.86, 0),
+          new THREE.Vector3(-11.2 * bodyLenX, 2.18, 0),
+          new THREE.Vector3(-18.8 * bodyLenX, 1.24, 0)
         ]);
         const gutMesh = new THREE.Mesh(
-          this.createTaperedFilamentGeo(gutCurve, 16, 0.22, 0.09, 5),
+          this.createTaperedFilamentGeo(gutCurve, 16, 0.18, 0.075, 5),
           new THREE.MeshBasicMaterial({
             color: 0x38321e,
             transparent: true,
@@ -3474,54 +3878,16 @@
         abdomenPivot.add(gutMesh);
       }
 
-      somiteDefs.forEach((sd) => {
-        const g = new THREE.SphereGeometry(1, 24, 16);
-        const p = g.attributes.position;
-        const rx = sd.rx * bodyLenX, ry = sd.ry * (isFemale && !sd.peduncle ? 1.05 : 0.96), rz = sd.rz * latSlim;
-        for (let i = 0; i < p.count; i++) {
-          const ux = p.getX(i), uy = p.getY(i), uz = p.getZ(i);
-          // 讓每節甲片中段更趨近圓筒流線殼面（減少球體接縫凹陷），後緣微張覆蓋下一節形成真實覆瓦甲殼！
-          const cylBlend = 0.68 + 0.32 * Math.sqrt(Math.max(0.08, 1 - ux * ux * 0.58));
-          const origR = Math.max(0.08, Math.sqrt(Math.max(0.06, 1 - ux * ux)));
-          const shellLift = Math.min(1.32, cylBlend / origR);
-          const imbricateFlare = ux < -0.25 ? (1 + (-ux - 0.25) * 0.09) : (ux > 0.45 ? (1 - (ux - 0.45) * 0.08) : 1.0);
-
-          let px = ux * rx;
-          let py = uy * ry * shellLift * imbricateFlare;
-          let pz = uz * rz * shellLift * imbricateFlare;
-
-          if (sd.skirt > 0 && uy < 0.20) {
-            const downT = Math.min(1, (0.20 - uy) / 1.20);
-            const sideMask = Math.pow(Math.abs(uz), 0.52);
-            const roundArc = Math.sqrt(Math.max(0, 1 - ux * ux * 0.68));
-            py -= sd.skirt * downT * sideMask * roundArc;
-            py += (1 - sideMask) * downT * 0.52;
-            if (sd.secondSkirt) {
-              // 第二腹節經典圓潤馬鞍側甲（同時向前、向後覆蓋第 1 與第 3 腹節）
-              px *= 1 + 0.28 * downT * sideMask;
-              pz *= 1 + (isFemale ? 0.16 : 0.09) * downT;
-            }
-          }
-          if (sd.peduncle) {
-            const rearT = (1 - ux) * 0.5;
-            py *= 1 - rearT * 0.26;
-            pz *= 1 - rearT * 0.28;
-          }
-          p.setXYZ(i, px, py, pz);
-        }
-        g.computeVertexNormals();
-        const cx = sd.x * bodyLenX;
-        this.applyAnatomicalUVs(g, cx, sd.y, bodyLenX);
+      somiteSectionList.forEach((scfg) => {
+        const g = this.buildShrimpShellGeo(scfg.sections, 22, bodyLenX, 0.87);
         const m = new THREE.Mesh(g, shellMat);
-        m.position.set(cx, sd.y, 0);
-        m.rotation.z = sd.rot;
-        m.renderOrder = sd.secondSkirt ? 2.1 : 2;
+        m.renderOrder = scfg.order;
         abdomenPivot.add(m);
       });
 
-      // 4. 小巧緊湊扇形尾扇（符合照片中極火蝦精緻微張的小扇尾比例！）
+      // 4. 修長精緻半透明五葉扇形尾扇（無縫銜接第 6 腹節纖細尾柄末端）
       const tailPivot = new THREE.Group();
-      tailPivot.position.set(-18.9 * bodyLenX, 1.30, 0);
+      tailPivot.position.set(-19.35 * bodyLenX, 0.96, 0);
       abdomenPivot.add(tailPivot);
       const tailColorHex = speciesKey === 'greenJade'
         ? 0x6f9420
@@ -3529,67 +3895,67 @@
       const tailGradMat = this.getTailFanMaterial(speciesKey, tailColorHex);
 
       const uropods = [];
-      const telsonMesh = new THREE.Mesh(this.createTailBladeGeo(5.6, 1.05, 0.72, true), tailGradMat);
-      telsonMesh.position.set(0, 0.20, 0);
-      telsonMesh.rotation.z = -0.08;
+      const telsonMesh = new THREE.Mesh(this.createTailBladeGeo(5.4, 0.84, 0.56, true), tailGradMat);
+      telsonMesh.position.set(0, 0.16, 0);
+      telsonMesh.rotation.z = -0.07;
       telsonMesh.renderOrder = 3;
       tailPivot.add(telsonMesh);
 
       [
-        { side: -1, baseYaw: -0.24, len: 6.2, halfW: 1.48, lift: 0.82, yOff: 0.08 },
-        { side:  1, baseYaw:  0.24, len: 6.2, halfW: 1.48, lift: 0.82, yOff: 0.08 },
-        { side: -1, baseYaw: -0.48, len: 6.8, halfW: 1.62, lift: 0.92, yOff: -0.04 },
-        { side:  1, baseYaw:  0.48, len: 6.8, halfW: 1.62, lift: 0.92, yOff: -0.04 }
+        { side: -1, baseYaw: -0.22, len: 5.9, halfW: 1.22, lift: 0.66, yOff: 0.06 },
+        { side:  1, baseYaw:  0.22, len: 5.9, halfW: 1.22, lift: 0.66, yOff: 0.06 },
+        { side: -1, baseYaw: -0.44, len: 6.4, halfW: 1.34, lift: 0.74, yOff: -0.04 },
+        { side:  1, baseYaw:  0.44, len: 6.4, halfW: 1.34, lift: 0.74, yOff: -0.04 }
       ].forEach((uDef) => {
         const blade = new THREE.Mesh(this.createTailBladeGeo(uDef.len, uDef.halfW, uDef.lift, false), tailGradMat);
-        blade.position.set(0.2, uDef.yOff, uDef.side * 0.32);
+        blade.position.set(0.18, uDef.yOff, uDef.side * 0.26);
         blade.rotation.y = uDef.baseYaw;
-        blade.rotation.z = -0.08;
+        blade.rotation.z = -0.07;
         blade.renderOrder = 3;
         tailPivot.add(blade);
         uropods.push({ mesh: blade, baseYaw: uDef.baseYaw });
       });
 
-      // 5. 真實雙層複眼
-      const stalkGeo = new THREE.CylinderGeometry(0.40, 0.56, 1.60, 10);
+      // 5. 精準比例烏亮黑曜複眼與眼窩短眼柄（直徑縮小約 36% 並收攏於額角基部眼窩，告別外凸青蛙大眼！）
+      const stalkGeo = new THREE.CylinderGeometry(0.27, 0.38, 1.15, 10);
       stalkGeo.rotateX(Math.PI / 2);
-      const eyeGeo = new THREE.SphereGeometry(1.06, 16, 14);
-      eyeGeo.scale(1.06, 0.96, 0.96);
-      const pupilCoreGeo = new THREE.SphereGeometry(0.52, 10, 10);
-      const glintGeo = new THREE.SphereGeometry(0.24, 6, 6);
+      const eyeGeo = new THREE.SphereGeometry(0.68, 16, 14);
+      eyeGeo.scale(1.08, 0.96, 0.94);
+      const pupilCoreGeo = new THREE.SphereGeometry(0.42, 10, 10);
+      const glintGeo = new THREE.SphereGeometry(0.125, 6, 6);
       const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      const scaphGeo = this.createTailBladeGeo(4.2, 0.84, 0.08, false);
+      const scaphGeo = this.createTailBladeGeo(3.9, 0.72, 0.06, false);
       scaphGeo.rotateY(Math.PI);
 
       [-1, 1].forEach((side) => {
         const stalk = new THREE.Mesh(stalkGeo, shellMat);
-        stalk.position.set(11.0 * bodyLenX, 2.02, side * 1.26);
-        stalk.rotation.y = -side * 0.36;
+        stalk.position.set(12.06 * bodyLenX, 2.02, side * 0.72);
+        stalk.rotation.y = -side * 0.40;
         bodyGroup.add(stalk);
 
         const eye = new THREE.Mesh(eyeGeo, eyeCorneaMat);
-        eye.position.set(11.55 * bodyLenX, 2.15, side * 2.02);
+        eye.position.set(12.56 * bodyLenX, 2.14, side * 1.22);
         eye.rotation.y = side > 0 ? 0 : Math.PI;
         bodyGroup.add(eye);
 
         const pupilCore = new THREE.Mesh(pupilCoreGeo, eyeCoreMat);
-        pupilCore.position.set(11.62 * bodyLenX, 2.15, side * 2.22);
+        pupilCore.position.set(12.60 * bodyLenX, 2.14, side * 1.32);
         bodyGroup.add(pupilCore);
 
         const glint = new THREE.Mesh(glintGeo, glintMat);
-        glint.position.set(11.98 * bodyLenX, 2.55, side * 2.42);
+        glint.position.set(12.82 * bodyLenX, 2.38, side * 1.48);
         bodyGroup.add(glint);
 
         const scaph = new THREE.Mesh(scaphGeo, this.scaleMat);
-        scaph.position.set(11.9 * bodyLenX, 1.02, side * 1.06);
-        scaph.rotation.y = side * 0.15;
+        scaph.position.set(12.4 * bodyLenX, 1.22, side * 0.88);
+        scaph.rotation.y = side * 0.14;
         bodyGroup.add(scaph);
       });
 
-      // 6. 髮絲級極細觸角群（降低粗度使遠景自然隱入莫絲叢、微距下依然節環分明！）
-      const antLen = isFemale ? 0.96 : 1.12;
+      // 6. 髮絲級極細觸角群（無縫銜接前端觸角柄）
+      const antLen = isFemale ? 0.98 : 1.14;
       const antPivot = new THREE.Group();
-      antPivot.position.set(14.2 * bodyLenX, 1.12, 0);
+      antPivot.position.set(14.35 * bodyLenX, 1.30, 0);
       bodyGroup.add(antPivot);
       [-1, 1].forEach((side) => {
         const cDown = new THREE.CatmullRomCurve3([
@@ -3655,7 +4021,7 @@
 
         [-1, 1].forEach((side) => {
           const chelaPivot = new THREE.Group();
-          chelaPivot.position.set((10.45 - i * 1.48) * bodyLenX, -0.68 - i * 0.12, side * (0.86 + i * 0.14));
+          chelaPivot.position.set((10.55 - i * 1.48) * bodyLenX, -0.46 - i * 0.12, side * (0.72 + i * 0.12));
 
           const upper = new THREE.Mesh(upperChelaGeo, matLeg);
           upper.rotation.z = -0.22 - i * 0.08;
@@ -3734,23 +4100,23 @@
         });
       }
 
-      // 8. 多節半透明節環步足與尖爪指節（Pereiopods with Banded Joints & Dactylus Claws）
+      // 8. 多節半透明節環步足與尖爪指節（Pereiopods with Banded Joints & Dactylus Claws — 纖細修長匹配新流線身形）
       const legs = [];
-      const thighLen = 3.6, shinLen = 5.3;
-      const coxaGeo = new THREE.SphereGeometry(0.22, 6, 6);
-      const thighGeo = new THREE.CylinderGeometry(0.18, 0.135, thighLen, 7);
+      const thighLen = 3.45, shinLen = 5.15;
+      const coxaGeo = new THREE.SphereGeometry(0.18, 6, 6);
+      const thighGeo = new THREE.CylinderGeometry(0.145, 0.108, thighLen, 7);
       thighGeo.translate(0, -thighLen * 0.5, 0);
-      const kneeBeadGeo = new THREE.SphereGeometry(0.165, 6, 6);
-      const shinGeo = new THREE.CylinderGeometry(0.13, 0.055, shinLen, 7);
+      const kneeBeadGeo = new THREE.SphereGeometry(0.135, 6, 6);
+      const shinGeo = new THREE.CylinderGeometry(0.105, 0.046, shinLen, 7);
       shinGeo.translate(0, -shinLen * 0.5, 0);
-      const clawGeo = new THREE.ConeGeometry(0.055, 1.15, 5);
+      const clawGeo = new THREE.ConeGeometry(0.048, 1.05, 5);
       clawGeo.rotateX(Math.PI);
-      clawGeo.translate(0, -0.55, 0);
+      clawGeo.translate(0, -0.50, 0);
 
       for (let i = 0; i < 3; i++) {
         [-1, 1].forEach((side) => {
           const legPivot = new THREE.Group();
-          legPivot.position.set((6.4 - i * 2.45) * bodyLenX, -1.10, side * 1.28);
+          legPivot.position.set((6.55 - i * 2.45) * bodyLenX, -0.86, side * (1.06 * latSlim));
           const baseHipZ = 0.64 - i * 0.28, baseKneeZ = -0.94 + i * 0.22;
 
           const coxa = new THREE.Mesh(coxaGeo, matWhiteTip);
@@ -3795,35 +4161,20 @@
 
       // 9. 腹下五對「透明分層雙葉羽毛狀泳足（Biramous Plumose Pleopods）」
       const pleopods = [];
-      if (!this.pleoExopodGeo) {
-        const makeFeatherGeo = (w, h, curveBack) => {
-          const fg = new THREE.PlaneGeometry(w, h, 3, 7);
-          fg.translate(0, -h * 0.5, 0);
-          const fp = fg.attributes.position;
-          for (let k = 0; k < fp.count; k++) {
-            const yn = Math.max(0, Math.min(1, -fp.getY(k) / h));
-            fp.setX(k, fp.getX(k) + Math.pow(yn, 1.45) * -curveBack);
-            fp.setZ(k, Math.sin(yn * Math.PI) * 0.18);
-          }
-          fg.computeVertexNormals();
-          return fg;
-        };
-        this.pleoExopodGeo = makeFeatherGeo(1.18, 3.65, 0.65);
-        this.pleoEndopodGeo = makeFeatherGeo(0.88, 2.75, 0.42);
-      }
+      this.ensurePleopodGeos();
       const pleoFeatherMat = this.getFeatheryPleopodMaterial(speciesKey, pal.pleopod);
       const protopodGeo = new THREE.CylinderGeometry(0.11, 0.08, 0.72, 5);
       protopodGeo.translate(0, -0.34, 0);
       const pleoSizeProfile = [0.94, 1.08, 1.04, 0.88, 0.72];
 
       for (let i = 0; i < 5; i++) {
-        const pScale = pleoSizeProfile[i] * (isFemale ? 1.08 : 0.96);
+        const pScale = pleoSizeProfile[i] * (isFemale ? 1.04 : 0.92);
         [-1, 1].forEach((side) => {
           const pleoPivot = new THREE.Group();
           pleoPivot.position.set(
-            (-1.05 - i * 2.86) * bodyLenX,
-            -0.38 - (i > 2 ? (i - 2) * 0.16 : 0),
-            side * (0.98 - i * 0.09)
+            (-1.10 - i * 2.92) * bodyLenX,
+            -0.36 + (i > 2 ? (i - 2) * 0.14 : 0),
+            side * (0.78 - i * 0.08) * latSlim
           );
           pleoPivot.scale.setScalar(pScale);
 
@@ -3855,7 +4206,20 @@
         });
       }
 
+      // 10. 母蝦抱卵：腹下泳足間的一團卵（精準收攏於第 2~3 腹節圓弧護卵裙內）
+      let eggMesh = null;
+      if (isFemale) {
+        eggMesh = new THREE.Mesh(this.getEggClutchGeometry(), this.getEggMaterial(speciesKey));
+        eggMesh.position.set(-5.1 * bodyLenX, -1.08, 0);
+        eggMesh.scale.set(bodyLenX * 0.92, 0.86, 0.82);
+        eggMesh.visible = false;
+        eggMesh.renderOrder = 2.5;
+        abdomenPivot.add(eggMesh);
+      }
+
       root.userData = {
+        saddleMesh,
+        eggMesh,
         bodyGroup,
         contactShadow,
         abdomenPivot,
@@ -3889,11 +4253,28 @@
       this.rebuildEnvironment3D();
     },
 
+    // 生態系統：硝酸鹽高時水微微泛黃綠、變混濁（0 = 清澈，1 = 最混濁）
+    waterMurk: 0,
+    setWaterMurk(k) {
+      const v = Math.max(0, Math.min(1, k || 0));
+      if (Math.abs(v - this.waterMurk) < 0.04 && !(v === 0 && this.waterMurk > 0)) return;
+      this.waterMurk = v;
+      if (this.enabled && this.scene && this.scene.fog) this.updateThemeLighting(state.lightMode);
+    },
+
     updateThemeLighting(mode) {
       const theme = LIGHT_THEMES[mode] || LIGHT_THEMES.solar;
       const submergedBoost = this.isSubmerged ? 1.55 : 1.0;
-      this.scene.fog.color.setHex(theme.fogColor);
-      this.scene.fog.density = theme.fogDensity * submergedBoost;
+      // 混濁度：霧色往黃綠靠、霧變濃
+      const murk = this.waterMurk || 0;
+      if (!this._murkFog) {
+        this._murkFog = new THREE.Color();
+        this._murkTint = new THREE.Color(0xb8c27e);
+      }
+      this._murkFog.setHex(theme.fogColor).lerp(this._murkTint, murk * 0.42);
+      const fogDensity = theme.fogDensity * submergedBoost * (1 + murk * 0.9);
+      this.scene.fog.color.copy(this._murkFog);
+      this.scene.fog.density = fogDensity;
 
       this.hemiLight.color.setHex(theme.hemiSky);
       this.hemiLight.groundColor.setHex(theme.hemiGround);
@@ -3908,8 +4289,8 @@
       if (this.terrainMat) {
         this.terrainMat.uniforms.uCausticColor.value.set(theme.causticColor[0], theme.causticColor[1], theme.causticColor[2]);
         this.terrainMat.uniforms.uCausticStrength.value = theme.causticStrength;
-        this.terrainMat.uniforms.uFogColor.value.setHex(theme.fogColor);
-        this.terrainMat.uniforms.uFogDensity.value = theme.fogDensity * submergedBoost;
+        this.terrainMat.uniforms.uFogColor.value.copy(this._murkFog);
+        this.terrainMat.uniforms.uFogDensity.value = fogDensity;
         this.terrainMat.uniforms.uLightTint.value.setHex(mode === 'golden' ? 0xffe6c4 : (mode === 'moon' ? 0x8fb8d8 : 0xffffff));
       }
 
@@ -4283,7 +4664,9 @@
       const finalGoalZ = goalFocusZ * (1 - cb) + cruiseFocusZ * cb;
       const finalScale = manualZoom * (1 - cb) + cruiseZoom * cb;
 
-      const trackSpeed = isFreeMode ? 14.0 : (state.cruiseOn ? 3.2 : 5.6);
+      // 減少動態：固定機位之間直接切過去，不飛行（自由視角是使用者自己拖曳，維持原本的跟手平滑）
+      const snapCam = App.reducedMotion && !isFreeMode;
+      const trackSpeed = snapCam ? 1000 : (isFreeMode ? 14.0 : (state.cruiseOn ? 3.2 : 5.6));
       this.activeFocusX += (finalGoalX - this.activeFocusX) * Math.min(1, dt * trackSpeed);
       this.activeFocusY += (finalGoalY - this.activeFocusY) * Math.min(1, dt * trackSpeed);
       this.activeFocusZ += (finalGoalZ - this.activeFocusZ) * Math.min(1, dt * trackSpeed);
@@ -4291,8 +4674,9 @@
 
       const rawYaw = isFreeMode ? this.orbitYaw : vp.yaw;
       const rawPitch = isFreeMode ? this.orbitPitch : vp.pitch;
-      const cruiseYaw = Math.sin(state.time * 0.40) * 0.22;
-      const cruisePitch = 0.14 + Math.sin(state.time * 0.31) * 0.04;
+      const swayAmt = App.reducedMotion ? 0 : 1; // 減少動態：巡遊時鏡頭不左右搖擺
+      const cruiseYaw = Math.sin(state.time * 0.40) * 0.22 * swayAmt;
+      const cruisePitch = 0.14 + Math.sin(state.time * 0.31) * 0.04 * swayAmt;
 
       const goalYaw = rawYaw * (1 - cb) + cruiseYaw * cb;
       const goalPitch = rawPitch * (1 - cb) + cruisePitch * cb;
@@ -4301,7 +4685,7 @@
         ? this.freeDist
         : ((isFreeMode ? this.freeDist : presetDist) * (1 - cb) + ((this.baseCamZ * 1.0) / Math.max(1.0, cruiseZoom)) * cb);
 
-      const camSmooth = Math.min(1, dt * (isFreeMode ? 14.0 : 4.8));
+      const camSmooth = snapCam ? 1 : Math.min(1, dt * (isFreeMode ? 14.0 : 4.8));
       if (isFreeMode && cb < 0.01) {
         // 自由視角下支援無限多圈連續 360° 旋轉
         this.activeYaw += (goalYaw - this.activeYaw) * camSmooth;
@@ -4315,7 +4699,7 @@
       this.activeDist += (goalDist - this.activeDist) * camSmooth;
       this.viewBlend = Math.max(0, Math.min(1, this.activePitch / 0.65));
 
-      const parallaxScale = (isDecor || isFreeMode) ? 0 : (1 - cb * 0.65);
+      const parallaxScale = (isDecor || isFreeMode || App.reducedMotion) ? 0 : (1 - cb * 0.65);
       const goalPX = this.targetParallaxX * parallaxScale;
       const goalPY = this.targetParallaxY * parallaxScale;
       const ease = Math.min(1, dt * 4.6);
@@ -4410,9 +4794,13 @@
         const zPos = App.getDecorZ(d);
         const dy2D = d.y - (d.settleY || 0);
         dm.position.set(d.x, -dy2D, zPos);
-        dm.scale.set(d.flip * d.scale, d.scale, d.scale);
+        // 水草叢可拉高、剪短（h），其他造景維持等比例
+        const isClump = d.type === 'plant' || d.type === 'redPlant' || d.type === 'javaFern';
+        dm.scale.set(d.flip * d.scale, d.scale * (isClump ? (d.h || 1) : 1), d.scale);
         if (d.type === 'seiryu' || d.type === 'shell' || d.type === 'cave') {
-          dm.rotation.set((d.tiltX || 0) * 0.65, 0, (d.tiltZ || 0) * 0.65);
+          dm.rotation.set((d.tiltX || 0) * 0.65, d.rot || 0, (d.tiltZ || 0) * 0.65);
+        } else {
+          dm.rotation.y = d.rot || 0;
         }
 
         if ((d.type === 'moss' || d.type === 'riccia' || d.type === 'cave') && dm.userData && dm.userData.fronds) {
@@ -4519,10 +4907,16 @@
         const m = state.molts[i];
         const mm = this.moltMeshes[i];
         mm.position.set(m.x, -m.y + 1.2, m.z || 4);
-        mm.scale.set(m.facing * m.scale * 0.60, m.scale * 0.60, m.scale * 0.60);
+        // 最後 30 秒慢慢變小（被蝦吃掉、分解）
+        const left = Math.max(0.05, Math.min(1, (m.life || 0) / 30));
+        const ms = m.scale * 0.60 * left;
+        mm.scale.set(m.facing * ms, ms, ms);
       }
 
       const maxShrimpZ = Math.max(70, (state.halfDepth || 220) - 14);
+      // 專用動畫用的時間差（依模擬時間，暫停時不動）
+      const simDt = Math.min(0.1, Math.max(0, state.time - (this._lastAnimTime ?? state.time)));
+      this._lastAnimTime = state.time;
       const activeIds = this._activeShrimpIds;
       activeIds.clear();
       for (const s of state.shrimps) {
@@ -4566,6 +4960,18 @@
         const ud = mesh.userData;
         ud.bodyGroup.rotation.x = iRoll;
 
+        // 生命週期：成熟又吃得好的母蝦才看得到背鞍；抱卵時腹下出現卵團
+        if (ud.saddleMesh) ud.saddleMesh.visible = s.growth >= 1 && s.nutrition >= 50 && !(s.eggs > 0);
+        if (ud.eggMesh) {
+          const berried = s.eggs > 0;
+          ud.eggMesh.visible = berried;
+          if (berried) {
+            const fill = 0.72 + Math.min(1, s.eggs / 16) * 0.32;
+            ud.eggMesh.scale.y = fill;
+            ud.eggMesh.scale.z = fill;
+          }
+        }
+
         // 同步半透明甲殼內部次表面透光核之「月光夜燈模式」與即時主光源方向
         if (ud.subsurfaceMat && ud.subsurfaceMat.uniforms) {
           const targetMoon = state.lightMode === 'moon' ? 1.0 : (state.lightMode === 'golden' ? 0.18 : 0.0);
@@ -4584,6 +4990,11 @@
           ud.contactShadow.rotation.set(0, -iYaw, 0);
           const sScale = 0.75 + (1 - shadowFade) * 0.45;
           ud.contactShadow.scale.set(sScale, 1, sScale);
+        }
+
+        if (ud.tennisRig) {
+          this.animateTennisRig(mesh, s, simDt);
+          continue;
         }
 
         const isSwimming = s.behavior === 'swim' || s.behavior === 'dash' || Boolean(s.isMidWaterApproach);
@@ -4664,8 +5075,10 @@
         }
 
         // 腹下五對分層羽毛狀泳足：由後往前（idx 4 -> 0）真實異時波浪狀（Metachronal Wave）拍打與扇張收合！
-        const pleoFreq = s.behavior === 'dash' ? 30 : (isSwimming ? 21 : (s.gender === 'F' ? 7.2 : 5.4));
-        const pleoAmp = s.behavior === 'dash' ? 0.76 : (isSwimming ? 0.64 : (s.gender === 'F' ? 0.25 : 0.16));
+        // 抱卵的母蝦會持續扇動泳足替卵送氧
+        const fanning = s.eggs > 0 && !isSwimming && s.behavior !== 'dash';
+        const pleoFreq = s.behavior === 'dash' ? 30 : (isSwimming ? 21 : (fanning ? 9.6 : (s.gender === 'F' ? 7.2 : 5.4)));
+        const pleoAmp = s.behavior === 'dash' ? 0.76 : (isSwimming ? 0.64 : (fanning ? 0.44 : (s.gender === 'F' ? 0.25 : 0.16)));
         const baseTilt = isSwimming ? -0.26 : -0.10;
         for (const pl of ud.pleopods) {
           // +pl.idx 相位差產生由第 5 對往前傳遞至第 1 對的優雅推進波浪
@@ -4687,8 +5100,11 @@
         if (!activeIds.has(id)) {
           this.scene.remove(mesh);
           this.meshes.delete(id);
+          this.disposeShrimpMesh(mesh);
         }
       }
+
+      if (typeof this.updateSmartTank === 'function') this.updateSmartTank();
 
       const macroZoomAmount = Math.max(0, Math.min(1, (this.activeScale - 1.08) / 1.35));
       App.PostProcessor.render(this.renderer, this.scene, this.camera, state.dofLevel, macroZoomAmount);

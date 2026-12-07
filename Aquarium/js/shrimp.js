@@ -8,7 +8,25 @@
       this.speciesKey = SPECIES[data.speciesKey] ? data.speciesKey : 'crystal';
       const sp = SPECIES[this.speciesKey];
       this.nickname = typeof data.nickname === 'string' ? data.nickname.trim().slice(0, 12) : '';
-      this.scale = data.scale || (sp.sizeRange[0] + Math.random() * (sp.sizeRange[1] - sp.sizeRange[0]));
+      const num = (v, a, b, d) => (typeof v === 'number' && isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
+
+      // ---- 生命週期（eco.js 負責推進；舊存檔沒有這些欄位時視為健康的成蝦）
+      // adultScale：長成成蝦時的體型；scale 依成長進度從幼蝦體型漸漸長到 adultScale
+      const sizeMax = sp.sizeRange[1] * 1.3;
+      this.adultScale = num(data.adultScale, sp.sizeRange[0] * 0.9, sizeMax, 0)
+        || num(data.scale, sp.sizeRange[0] * 0.9, sizeMax, 0)
+        || (sp.sizeRange[0] + Math.random() * (sp.sizeRange[1] - sp.sizeRange[0]));
+      this.growth = num(data.growth, 0, 1, 1);       // 0 = 剛孵化，1 = 成蝦
+      this.health = num(data.health, 0, 100, 100);   // 0 會死亡
+      this.nutrition = num(data.nutrition, 0, 100, 72); // 營養儲備（慢慢變化；hunger 是短時間的食慾）
+      this.age = num(data.age, 0, 1e9, 0);            // 開著網頁時累積的秒數
+      this.eggs = Math.round(num(data.eggs, 0, 40, 0)); // 抱卵數
+      this.eggAge = num(data.eggAge, 0, 1e6, 0);
+      this.eggDuration = num(data.eggDuration, 600, 20000, 3000);
+      this.moltTimer = num(data.moltTimer, 0, 20000, 600 + Math.random() * 1800);
+      this.breedCooldown = num(data.breedCooldown, 0, 20000, 0);
+      this.matingTimer = 0;
+      this.scale = this.adultScale * (0.36 + 0.64 * this.growth);
 
       const minX = state.tankLeft + 28;
       const maxX = state.tankRight - 28;
@@ -127,9 +145,14 @@
     }
 
     getGrowthStage() {
-      if (this.mealsEaten >= 6) return '成蝦';
-      if (this.mealsEaten >= 3) return '亞成蝦';
+      if (this.growth >= 1) return '成蝦';
+      if (this.growth >= 0.35) return '亞成蝦';
       return '幼蝦';
+    }
+
+    // 依成長進度更新體型（幼蝦約成蝦的 36%）
+    syncScaleFromGrowth() {
+      this.scale = this.adultScale * (0.36 + 0.64 * this.growth);
     }
 
     triggerMolt() {
@@ -139,12 +162,18 @@
         z: this.zDepth,
         scale: this.scale * 0.95,
         facing: this.facing,
-        life: 52,
-        maxLife: 52
+        // 蛻下的殼留在底床約 8 分鐘（真實的蝦會慢慢把殼吃掉補鈣）
+        life: 480,
+        maxLife: 480
       });
       if (state.molts.length > 10) state.molts.shift();
 
-      this.scale = Math.min(1.42, this.scale + 0.05);
+      // 成蝦每次脫殼再長大一點點（上限為品種體型的 1.3 倍）；幼蝦與亞成蝦的體型由成長進度決定
+      if (this.growth >= 1) {
+        const spMax = (SPECIES[this.speciesKey] || SPECIES.crystal).sizeRange[1] * 1.3;
+        this.adultScale = Math.min(spMax, this.adultScale + 0.012);
+      }
+      this.syncScaleFromGrowth();
       const minX = state.tankLeft + 28, maxX = state.tankRight - 28;
       const landX = Math.max(minX, Math.min(maxX, this.x + this.facing * 52));
       this.y = Math.max(state.tankTop + 36, this.y - 14);
@@ -165,9 +194,8 @@
           color: 'rgba(240, 252, 248, 0.85)'
         });
       }
-      if (typeof App.showToast === 'function') {
-        App.showToast(`${this.getDisplayName()} 順利脫殼成長為${this.getGrowthStage()}`, 2600);
-      }
+      // 交配、成長提示等由生態系統處理
+      if (App.Eco && typeof App.Eco.onMolt === 'function') App.Eco.onMolt(this);
     }
 
     getStatusLabel() {
@@ -287,6 +315,8 @@
     }
 
     update(dt) {
+      // 虛弱（健康低於 60）時動作變慢，最慢約平常的 62%
+      if (this.health < 60) dt *= 0.62 + 0.38 * (this.health / 60);
       const sp = SPECIES[this.speciesKey];
       const minX = state.tankLeft + 26;
       const maxX = state.tankRight - 26;
@@ -485,7 +515,6 @@
             if (!this.mealCreditedThisVisit && this.nibbleAccum >= 4.0) {
               this.mealCreditedThisVisit = true;
               this.mealsEaten += 1;
-              if (this.mealsEaten === 3 || this.mealsEaten === 6) this.pendingMolt = true;
             }
             this.targetPellet = null;
             this.customYaw = null;
@@ -527,15 +556,17 @@
 
             // 真實緩慢啃食速率：單隻米蝦獨享約需近 2 分鐘，3~4 隻圍食亦需細啃 40~50 秒才會吃完一顆！
             const biteRate = this.speciesKey === 'amano' ? 0.0102 : 0.0076;
-            p.massRemain = Math.max(0, (p.massRemain ?? 1) - biteRate * dt);
+            const bite = Math.min(p.massRemain ?? 1, biteRate * dt);
+            p.massRemain = Math.max(0, (p.massRemain ?? 1) - bite);
             this.hunger = Math.min(100, this.hunger + dt * 2.25);
+            // 一整顆蝦糧約讓一隻蝦的營養儲備增加 90（幼蝦吃得少、補得也多）
+            this.nutrition = Math.min(100, this.nutrition + bite * (this.growth < 1 ? 120 : 90));
             this.nibbleAccum += dt;
             this.nibbleTimer -= dt;
 
             if (!this.mealCreditedThisVisit && this.nibbleAccum >= 9.5) {
               this.mealCreditedThisVisit = true;
               this.mealsEaten += 1;
-              if (this.mealsEaten === 3 || this.mealsEaten === 6) this.pendingMolt = true;
             }
 
             // 雙螯夾食時偶爾飄起極細微飼料碎屑（溫和克制不刷屏）

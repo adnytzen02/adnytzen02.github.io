@@ -44,6 +44,15 @@
   const cruiseBtn = document.getElementById('cruiseBtn');
   const lightBtn = document.getElementById('lightBtn');
   const settingsToggleBtn = document.getElementById('settingsToggleBtn');
+  // 底部操作列：換水（打開換水面板）、手機的「更多」（打開觀看小面板）
+  const orbDock = document.getElementById('orbDock');
+  const waterBtn = document.getElementById('waterBtn');
+  const waterBadge = document.getElementById('waterBadge');
+  const waterPanel = document.getElementById('waterPanel');
+  const waterPanelNo3 = document.getElementById('waterPanelNo3');
+  const waterPanelTier = document.getElementById('waterPanelTier');
+  const waterPanelLast = document.getElementById('waterPanelLast');
+  const dockMoreBtn = document.getElementById('dockMoreBtn');
 
   const decorPanel = document.getElementById('decorPanel');
   const presetValleyBtn = document.getElementById('presetValleyBtn');
@@ -60,6 +69,25 @@
   const addShellDecorBtn = document.getElementById('addShellDecorBtn');
   const flipDecorBtn = document.getElementById('flipDecorBtn');
   const deleteDecorBtn = document.getElementById('deleteDecorBtn');
+  // 自由造景編輯器的工具按鈕（舊版 HTML 沒有時為 null，程式會略過）
+  const rotLeftBtn = document.getElementById('rotLeftBtn');
+  const rotRightBtn = document.getElementById('rotRightBtn');
+  const scaleDownBtn = document.getElementById('scaleDownBtn');
+  const scaleUpBtn = document.getElementById('scaleUpBtn');
+  const heightDownBtn = document.getElementById('heightDownBtn');
+  const heightUpBtn = document.getElementById('heightUpBtn');
+  const dupDecorBtn = document.getElementById('dupDecorBtn');
+  const decorSelName = document.getElementById('decorSelName');
+  const presetBlankBtn = document.getElementById('presetBlankBtn');
+  const TOUCH_UI = Boolean(window.matchMedia && window.matchMedia('(hover: none), (pointer: coarse)').matches);
+  const varietyBtn = document.getElementById('varietyBtn');
+  const selPrevBtn = document.getElementById('selPrevBtn');
+  const selNextBtn = document.getElementById('selNextBtn');
+  const addStoneBtn = document.getElementById('addStoneBtn');
+  const addBlackRockBtn = document.getElementById('addBlackRockBtn');
+  const addHeroWoodBtn = document.getElementById('addHeroWoodBtn');
+  const addStemBtn = document.getElementById('addStemBtn');
+  const addGrassBtn = document.getElementById('addGrassBtn');
   const doneDecorBtn = document.getElementById('doneDecorBtn');
 
   const shrimpPickerPanel = document.getElementById('shrimpPickerPanel');
@@ -85,6 +113,16 @@
   const cardMeta = document.getElementById('cardMeta');
   const cardHungerText = document.getElementById('cardHungerText');
   const cardHungerBar = document.getElementById('cardHungerBar');
+  // 生態：健康條、生命狀態、送養、頂部水質數據
+  const cardHealthText = document.getElementById('cardHealthText');
+  const cardHealthBar = document.getElementById('cardHealthBar');
+  const cardLife = document.getElementById('cardLife');
+  const rehomeBtn = document.getElementById('rehomeBtn');
+  const waterNo3El = document.getElementById('waterNo3');
+  const vitalTagEl = document.getElementById('vitalTag');
+  const vitalUnitEl = document.getElementById('vitalUnit');
+  const waterUnitEl = document.getElementById('waterUnit');
+  const ecoOpenBtn = document.getElementById('ecoOpenBtn');
   const cardCloseBtn = document.getElementById('cardCloseBtn');
   const renameShrimpBtn = document.getElementById('renameShrimpBtn');
   const renameRow = document.getElementById('renameRow');
@@ -111,6 +149,41 @@
   let pickerOpen = false;
   let viewPanelOpen = false;
   let settingsOpen = false;
+  let waterPanelOpen = false;
+  let dockMoreOpen = false;
+
+  function setDockMoreOpen(open) {
+    dockMoreOpen = open;
+    if (!orbDock || !dockMoreBtn) return;
+    const group = document.getElementById('dockViewGroup');
+    const focusInside = Boolean(group && group.contains(document.activeElement));
+    orbDock.classList.toggle('more-open', open);
+    dockMoreBtn.classList.toggle('active', open);
+    dockMoreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    // 小面板在 DOM 裡排在「更多」前面：打開時把焦點移進去，關閉時（例如按 Esc）還給「更多」，鍵盤才找得到
+    if (open) viewBtn.focus({ preventScroll: true });
+    else if (focusInside && dockMoreBtn.offsetParent !== null && !viewPanelOpen && !settingsOpen) dockMoreBtn.focus({ preventScroll: true });
+  }
+
+  function setWaterPanelOpen(open) {
+    waterPanelOpen = open;
+    if (!waterPanel || !waterBtn) return;
+    waterPanel.classList.toggle('visible', open);
+    waterBtn.classList.toggle('active', open);
+    waterBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) renderWaterPanel();
+  }
+
+  // 換水面板的數字（打開時、以及 HUD 每 20 幀更新一次）
+  function renderWaterPanel() {
+    if (!waterPanel || !App.Eco) return;
+    const sm = App.Eco.summary();
+    setTextIfChanged(waterPanelNo3, 'wpNo3', sm.no3.toFixed(0));
+    setTextIfChanged(waterPanelTier, 'wpTier', sm.water.label);
+    const lv = String(sm.water.level);
+    if (waterPanelTier.dataset.level !== lv) waterPanelTier.dataset.level = lv;
+    setTextIfChanged(waterPanelLast, 'wpLast', sm.lastChangeAgo === null ? '開缸後還沒換過水' : `上次換水：${App.Eco.fmtDur(sm.lastChangeAgo)}前`);
+  }
 
   function closeSubPopovers() {
     pickerOpen = false;
@@ -120,7 +193,11 @@
     viewPanel.classList.remove('visible');
     settingsPanel.classList.remove('visible');
     addShrimpBtn.classList.remove('active');
+    addShrimpBtn.setAttribute('aria-expanded', 'false');
     settingsToggleBtn.classList.remove('active');
+    settingsToggleBtn.setAttribute('aria-expanded', 'false');
+    if (waterPanelOpen) setWaterPanelOpen(false);
+    if (dockMoreOpen) setDockMoreOpen(false);
     if (App.MusicPlayer) App.MusicPlayer.close();
     syncToggleButtons();
   }
@@ -135,7 +212,9 @@
 
   function stepAutoFadeUI(dt) {
     const musicOpen = Boolean(App.MusicPlayer && App.MusicPlayer.isOpen);
-    const hasOpenPanel = state.mode === 'decor' || pickerOpen || viewPanelOpen || settingsOpen || musicOpen || resetModal.classList.contains('open');
+    // 缸況面板也算：開著時頂部數據（打開它的按鈕）與底部操作列不淡出
+    const ecoOpen = Boolean(App.EcoUI && App.EcoUI.isOpen());
+    const hasOpenPanel = state.mode === 'decor' || pickerOpen || viewPanelOpen || settingsOpen || waterPanelOpen || dockMoreOpen || musicOpen || ecoOpen || resetModal.classList.contains('open');
     if (hasOpenPanel) {
       wakeUI();
       return;
@@ -150,21 +229,30 @@
   // =========================================================
   // 雙構圖快照與一鍵無縫切換（獨立記憶《深山溪谷》與《青龍石山岳》造景配置！）
   // =========================================================
+  const round3 = (v) => Math.round(v * 1000) / 1000;
+  // 地基只接受這四種（不能用 LAYOUT_THEMES[x] 判斷：'constructor' 之類的字串也會成立）
+  const isBase = (b) => typeof b === 'string' && App.SCAPE_BASES.includes(b);
+
+  // 一份造景存檔：地基、主景（state.scape）、造景物件、餵食皿位置
   function serializeCurrentLayout() {
     const tw = Math.max(1, state.tankRight - state.tankLeft);
     const hz = Math.max(1, state.halfDepth || 220);
     return {
+      v: 2,
+      scape: App.sanitizeScape(state.scape),
       trayTankRatio: (state.feedingTray.x - state.tankLeft) / tw,
       trayZRatio: Math.round(((state.feedingTray.z || Math.round(hz * 0.52)) / hz) * 1000) / 1000,
       nextDecorId: state.nextDecorId,
       decorations: state.decorations.map((d) => ({
         id: d.id,
         type: d.type,
-        tankRatio: (d.x - state.tankLeft) / tw,
-        zRatio: Math.round((App.getDecorZ(d) / hz) * 1000) / 1000,
+        tankRatio: round3((d.x - state.tankLeft) / tw),
+        zRatio: round3(App.getDecorZ(d) / hz),
         scale: Math.round(d.scale * 100) / 100,
         flip: d.flip,
-        seed: d.seed
+        seed: Math.round((d.seed || 0) * 100) / 100,
+        rot: round3(d.rot || 0),
+        h: Math.round((d.h || 1) * 100) / 100
       }))
     };
   }
@@ -174,61 +262,54 @@
     const hz = Math.max(80, state.halfDepth || 220);
     const defaultTrayZ = Math.round(hz * 0.52);
     if (snap && Array.isArray(snap.decorations)) {
-      state.nextDecorId = Number(snap.nextDecorId) || (snap.decorations.length + 1);
+      state.nextDecorId = Math.min(999999, Math.max(1, Math.floor(Number(snap.nextDecorId) || (snap.decorations.length + 1))));
       state.decorations = snap.decorations
-        .filter((d) => DECOR_META[d.type])
+        .filter((d) => d && typeof d.type === 'string' && Object.prototype.hasOwnProperty.call(DECOR_META, d.type))
         .slice(0, App.MAX_DECORATIONS)
         .map((d) => {
-          const x = state.tankLeft + (d.tankRatio ?? 0.5) * tw;
-          const z = typeof d.zRatio === 'number'
-            ? d.zRatio * hz
+          const ratio = typeof d.tankRatio === 'number' && isFinite(d.tankRatio) ? Math.max(0, Math.min(1, d.tankRatio)) : 0.5;
+          const x = state.tankLeft + ratio * tw;
+          const z = typeof d.zRatio === 'number' && isFinite(d.zRatio)
+            ? Math.max(-1, Math.min(1, d.zRatio)) * hz
             : (typeof d.z === 'number' ? d.z : Math.round((DECOR_META[d.type].defaultZRatio || 0) * hz));
           const yOff = (d.type === 'shell' || d.type === 'seiryu') ? 2 : 5;
           return App.createDecoration(d.type, {
-            id: d.id,
+            id: Number.isInteger(d.id) && d.id > 0 && d.id < 999999 ? d.id : undefined,
             x,
             z,
             y: App.getSubstrateY(x, z) + yOff,
             scale: d.scale,
             flip: d.flip,
-            seed: d.seed
+            seed: d.seed,
+            rot: typeof d.rot === 'number' && isFinite(d.rot) ? Math.max(-Math.PI * 4, Math.min(Math.PI * 4, d.rot)) : 0,
+            h: d.h
           });
         });
-      state.feedingTray.z = typeof snap.trayZRatio === 'number' ? (snap.trayZRatio * hz) : defaultTrayZ;
+      // id 不可重複（分享連結等外部資料）
+      const used = new Set();
+      for (const d of state.decorations) {
+        if (used.has(d.id)) d.id = state.nextDecorId++;
+        used.add(d.id);
+        if (d.id >= state.nextDecorId) state.nextDecorId = d.id + 1;
+      }
+      state.feedingTray.z = typeof snap.trayZRatio === 'number' ? (Math.max(-1, Math.min(1, snap.trayZRatio)) * hz) : defaultTrayZ;
       state.feedingTray.x = typeof snap.trayTankRatio === 'number'
-        ? (state.tankLeft + snap.trayTankRatio * tw)
+        ? (state.tankLeft + Math.max(0, Math.min(1, snap.trayTankRatio)) * tw)
         : App.getSandRiverCenter(state.feedingTray.z);
     } else {
       App.spawnDefaultDecorations(style);
       state.feedingTray.z = defaultTrayZ;
       state.feedingTray.x = App.getSandRiverCenter(defaultTrayZ);
     }
+    // 餵食皿不可壓在（可能已被移動的）石頭上
+    const tp = PhysicsEngine.resolveTrayPlacement(state.feedingTray.x, state.feedingTray.z);
+    state.feedingTray.x = tp.x;
+    state.feedingTray.z = tp.z;
     App.syncFeedingTrayY();
   }
 
-  function switchLayoutStyle(targetStyle) {
-    if (!LAYOUT_THEMES[targetStyle] || targetStyle === state.layoutStyle) return;
-    wakeUI();
-
-    // 先保存切換前構圖的自訂造景與食盤座標
-    state.savedLayouts[state.layoutStyle] = serializeCurrentLayout();
-    state.selectedDecorId = null;
-    state.draggingDecorId = null;
-    state.pearlingQueue = [];
-
-    // 清除暫存沉底飼料剛體，避免食盤瞬移造成碰撞彈飛
-    PhysicsEngine.clearPellets();
-    state.pellets = [];
-
-    state.layoutStyle = targetStyle;
-    App.buildAquascapeData();
-    Ada3DEngine.rebuildEnvironment3D();
-
-    applyLayoutSnapshot(state.savedLayouts[targetStyle], targetStyle);
-    PhysicsEngine.syncStaticRocks();
-    PhysicsEngine.syncTray(true);
-
-    // 讓所有觀賞蝦優雅適應新地形與新青龍石高度
+  // 停在被移動、刪除的主景上的蝦：放開停棲目標，重新找落腳處
+  function releaseShrimpAnchors() {
     for (const s of state.shrimps) {
       s.woodDecorId = null;
       s.woodTarget = null;
@@ -249,15 +330,221 @@
         s.stateTimer = 2.0;
       }
     }
+  }
 
+  // 載入一份造景（地基、主景、造景物件、餵食皿），重建 3D 與物理
+  function activateSnapshot(snap, base) {
+    state.selectedDecorId = null;
+    state.draggingDecorId = null;
+    state.sel = null;
+    state.dragHard = null;
+    state.pearlingQueue = [];
+    PhysicsEngine.clearPellets();
+    state.pellets = [];
+
+    state.layoutStyle = isBase(base) ? base : 'valley';
+    const sc = snap && snap.scape ? App.sanitizeScape({ ...snap.scape, base: state.layoutStyle }) : null;
+    state.scape = sc || App.templateScape(state.layoutStyle);
+    App.buildAquascapeData();
+    Ada3DEngine.rebuildEnvironment3D();
+    applyLayoutSnapshot(snap, state.layoutStyle);
+    PhysicsEngine.syncStaticRocks();
+    PhysicsEngine.syncTray(true);
+    releaseShrimpAnchors();
     syncDecorActionButtons();
+  }
+
+  // =========================================================
+  // 造景槽：多份造景存檔（名稱、地基、內容）
+  // =========================================================
+  state.scapeSlots = [];
+  state.activeSlotId = null;
+  state.scapePreview = null; // 預覽別人分享的造景時：{ name, returnSlotId }
+  const MAX_SCAPE_SLOTS = 12;
+
+  function makeSlotId() {
+    return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+  function activeSlot() {
+    return state.scapeSlots.find((sl) => sl.id === state.activeSlotId) || null;
+  }
+  function defaultSlots() {
+    return ['valley', 'iwagumi', 'blackrock'].map((b) => ({
+      id: makeSlotId(), name: LAYOUT_THEMES[b].shortName, base: b, snap: null
+    }));
+  }
+  // 把目前缸內的造景寫回使用中的造景槽（預覽分享時不寫，避免覆蓋）
+  function storeActiveSlot() {
+    if (state.scapePreview) return;
+    const sl = activeSlot();
+    if (!sl) return;
+    sl.snap = serializeCurrentLayout();
+    sl.base = state.layoutStyle;
+  }
+  function emitSlotsChanged() {
+    if (App.ScapeUI && typeof App.ScapeUI.render === 'function') App.ScapeUI.render();
+  }
+
+  function activateSlot(id, opts = {}) {
+    const slot = state.scapeSlots.find((sl) => sl.id === id);
+    if (!slot) return false;
+    if (!opts.skipStore) storeActiveSlot();
+    state.scapePreview = null;
+    state.activeSlotId = id;
+    activateSnapshot(slot.snap, slot.base);
     syncToggleButtons();
     saveState();
+    emitSlotsChanged();
+    if (!opts.silent) {
+      App.pushWaterWave3D(state.width * 0.5, 0, 0.95);
+      SoundEngine.playLightSwitch();
+      App.showToast(`已切換到造景「${slot.name}」`, 2600);
+    }
+    return true;
+  }
 
+  function createSlot(base, name, snap) {
+    if (state.scapeSlots.length >= MAX_SCAPE_SLOTS) {
+      App.showToast(`造景槽已達上限（${MAX_SCAPE_SLOTS} 個），請先刪除不需要的造景`);
+      return null;
+    }
+    const b = isBase(base) ? base : 'blank';
+    const slot = { id: makeSlotId(), name: String(name || LAYOUT_THEMES[b].shortName).slice(0, 24), base: b, snap: snap || null };
+    state.scapeSlots.push(slot);
+    return slot;
+  }
+
+  // 範本按鈕（深山溪谷、青龍山岳、黑岩山谷、空白缸）：切到第一個這種地基的造景槽；沒有就新建
+  function switchLayoutStyle(targetStyle) {
+    if (!isBase(targetStyle)) return;
+    wakeUI();
+    const cur = activeSlot();
+    if (cur && cur.base === targetStyle && !state.scapePreview) return;
+    let slot = state.scapeSlots.find((sl) => sl.base === targetStyle);
+    if (!slot) slot = createSlot(targetStyle, LAYOUT_THEMES[targetStyle].shortName, null);
+    if (!slot) return;
+    activateSlot(slot.id, { silent: true });
     App.pushWaterWave3D(state.width * 0.5, 0, 0.95);
     SoundEngine.playLightSwitch();
     App.showToast(LAYOUT_THEMES[targetStyle].toast, 3200);
   }
+
+  // 給造景槽介面（scape.js）使用的操作
+  App.Editor = {
+    getSlots: () => state.scapeSlots,
+    getActiveId: () => state.activeSlotId,
+    isPreview: () => Boolean(state.scapePreview),
+    getPreviewName: () => (state.scapePreview ? state.scapePreview.name : ''),
+    activateSlot,
+    newSlot(base) {
+      if (!isBase(base)) base = 'blank';
+      storeActiveSlot();
+      const n = state.scapeSlots.filter((sl) => sl.base === base).length;
+      const name = LAYOUT_THEMES[base].shortName + (n ? ` ${n + 1}` : '');
+      const slot = createSlot(base, name, null);
+      if (slot) activateSlot(slot.id, { skipStore: true });
+      return slot;
+    },
+    renameSlot(id, name) {
+      const sl = state.scapeSlots.find((x) => x.id === id);
+      const nm = String(name || '').trim().slice(0, 24);
+      if (!sl || !nm) return false;
+      sl.name = nm;
+      saveState();
+      emitSlotsChanged();
+      return true;
+    },
+    duplicateSlot(id) {
+      storeActiveSlot();
+      const sl = state.scapeSlots.find((x) => x.id === id);
+      if (!sl) return null;
+      const copy = createSlot(sl.base, `${sl.name} 副本`.slice(0, 24), sl.snap ? JSON.parse(JSON.stringify(sl.snap)) : null);
+      if (copy) activateSlot(copy.id, { skipStore: true });
+      return copy;
+    },
+    deleteSlot(id) {
+      if (state.scapeSlots.length <= 1) {
+        App.showToast('至少要保留一個造景');
+        return false;
+      }
+      const idx = state.scapeSlots.findIndex((x) => x.id === id);
+      if (idx < 0) return false;
+      const wasActive = id === state.activeSlotId;
+      state.scapeSlots.splice(idx, 1);
+      if (wasActive) {
+        const next = state.scapeSlots[Math.max(0, idx - 1)];
+        state.activeSlotId = null;
+        activateSlot(next.id, { skipStore: true, silent: true });
+      } else {
+        saveState();
+        emitSlotsChanged();
+      }
+      return true;
+    },
+    // 還原成範本：清掉這個造景槽的所有編輯
+    resetSlot(id) {
+      const sl = state.scapeSlots.find((x) => x.id === id);
+      if (!sl) return false;
+      sl.snap = null;
+      if (id === state.activeSlotId) {
+        activateSnapshot(null, sl.base);
+        saveState();
+        emitSlotsChanged();
+      }
+      return true;
+    },
+    // 分享用：目前缸內造景的資料（含名稱）
+    exportCurrent() {
+      const sl = activeSlot();
+      return { name: state.scapePreview ? state.scapePreview.name : (sl ? sl.name : '我的造景'), base: state.layoutStyle, snap: serializeCurrentLayout() };
+    },
+    // 預覽別人分享的造景：暫時載入，不寫進任何造景槽
+    previewSnapshot(name, base, snap) {
+      if (!isBase(base)) return false;
+      storeActiveSlot();
+      if (!state.scapePreview) state.scapePreview = { name, returnSlotId: state.activeSlotId };
+      else state.scapePreview.name = name;
+      try {
+        activateSnapshot(snap, base);
+      } catch (err) {
+        // 資料有問題：放棄預覽，回到原本的造景
+        console.warn('分享的造景無法載入', err);
+        const back = state.scapePreview.returnSlotId;
+        state.scapePreview = null;
+        activateSlot(back, { skipStore: true, silent: true });
+        return false;
+      }
+      syncToggleButtons();
+      emitSlotsChanged();
+      return true;
+    },
+    // 結束預覽：keep = true 存成新的造景槽；false 回到原本的造景
+    endPreview(keep) {
+      const pv = state.scapePreview;
+      if (!pv) return null;
+      if (keep) {
+        const snap = serializeCurrentLayout();
+        state.scapePreview = null;
+        // 和自己的造景同名時加上「（分享）」，選單裡才分得出來
+        let nm = pv.name || '分享的造景';
+        if (state.scapeSlots.some((sl) => sl.name === nm)) nm = `${nm}（分享）`.slice(0, 24);
+        const slot = createSlot(state.layoutStyle, nm, snap);
+        if (!slot) {
+          state.scapePreview = pv;
+          return null;
+        }
+        state.activeSlotId = slot.id;
+        saveState();
+        syncToggleButtons();
+        emitSlotsChanged();
+        return slot;
+      }
+      state.scapePreview = null;
+      const back = state.scapeSlots.find((x) => x.id === pv.returnSlotId) || state.scapeSlots[0];
+      if (back) activateSlot(back.id, { skipStore: true, silent: true });
+      return null;
+    }
+  };
 
   // =========================================================
   // 1. 日式極簡建築白牆與窗外斜射自然光背景 (#studioBackdropCanvas)
@@ -385,6 +672,26 @@
       }
     }
 
+    // 智能缸過濾器出水口：氣泡隨水流往左前方噴出，減速後浮上水面
+    const outlet = state.flowOn && Ada3DEngine.smartOutlet ? Ada3DEngine.smartOutlet() : null;
+    if (outlet && Math.random() < 0.5 && state.bubbles.length < 100) {
+      const sp = 70 + Math.random() * 50;
+      const ox = outlet.x + (Math.random() - 0.5) * 6;
+      const oy = outlet.y + (Math.random() - 0.5) * 3;
+      const oz = outlet.z + (Math.random() - 0.5) * 4;
+      state.bubbles.push({
+        x: ox, y: oy, z: oz,
+        prevX: ox, prevY: oy, prevZ: oz,
+        r: 0.6 + Math.random() * 0.9,
+        vy: -16 - Math.random() * 12,
+        acc: 72,
+        vx: outlet.dx * sp,
+        vz: outlet.dz * sp,
+        wobble: Math.random() * Math.PI * 2,
+        wobbleAmp: 2.4
+      });
+    }
+
     const diffChance = state.flowOn ? 0.42 : 0.08;
     if (Math.random() < diffChance && state.bubbles.length < 100) {
       const diffX = state.tankLeft + (state.tankRight - state.tankLeft) * 0.93;
@@ -408,6 +715,16 @@
 
     for (let i = state.bubbles.length - 1; i >= 0; i--) {
       const b = state.bubbles[i];
+      // 出水口的氣泡：先被水流帶著走（慢慢減速），浮力讓它轉為上浮
+      if (b.acc) b.vy = Math.min(46, b.vy + b.acc * dt);
+      if (b.vz) {
+        const k = Math.exp(-dt * 2.4);
+        b.x += b.vx * dt;
+        b.z += b.vz * dt;
+        b.vx *= k;
+        b.vz *= k;
+        if (Math.abs(b.vz) < 1) { b.vx = 0; b.vz = 0; }
+      }
       b.y -= b.vy * dt;
       b.wobble += dt * 4.2;
       const flowDrift = state.flowOn ? -5.2 * dt : 0;
@@ -469,8 +786,10 @@
 
       if (p.settled) {
         p.soakTime = (p.soakTime || 0) + dt;
-        // 即使無蝦啃食，浸泡極久後亦會極緩慢軟化（約 12 分鐘）
-        p.massRemain -= dt * 0.0012;
+        // 即使無蝦啃食，浸泡極久後亦會極緩慢軟化（約 12 分鐘）；沒被吃掉而溶掉的部分會變成硝酸鹽
+        const rot = Math.min(p.massRemain, dt * 0.0012);
+        p.massRemain -= rot;
+        if (App.Eco && rot > 0 && App.tvScreenOn !== true) App.Eco.onFoodDecay(rot);
       }
 
       if (p.massRemain <= 0.02) {
@@ -500,6 +819,7 @@
     }
 
     if (state.mode === 'decor') {
+      drawHardscapeHud();
       for (const d of state.decorations) {
         const meta = DECOR_META[d.type];
         if (!meta) continue;
@@ -628,21 +948,57 @@
   // =========================================================
   // 只在數值改變時才寫入 DOM，避免每幀重複觸發樣式計算
   const hudCache = Object.create(null);
+  const musicBtnEl = document.getElementById('musicBtn');
   function setTextIfChanged(el, key, text) {
     if (!el || hudCache[key] === text) return;
     hudCache[key] = text;
     el.textContent = text;
   }
 
+  let hudEcoTimer = 0;
   function updateHUD() {
     setTextIfChanged(shrimpCountEl, 'shrimpCount', String(state.shrimps.length));
     setTextIfChanged(decorCountEl, 'decorCount', String(state.decorations.length));
     setTextIfChanged(shrimpMaxEl, 'shrimpMax', `/${App.MAX_SHRIMPS}`);
     setTextIfChanged(decorMaxEl, 'decorMax', `/${App.MAX_DECORATIONS}`);
-    let totalHunger = 0;
-    for (let i = 0; i < state.shrimps.length; i++) totalHunger += state.shrimps[i].hunger;
-    const avg = state.shrimps.length > 0 ? Math.round(totalHunger / state.shrimps.length) : 0;
-    setTextIfChanged(avgHungerEl, 'avgHunger', `${avg}%`);
+    // VITALITY：缸的健康指標（蝦的平均健康、水質、營養綜合，見 eco.js 的 summary）
+    hudEcoTimer -= 1;
+    if (hudEcoTimer <= 0 && App.Eco) {
+      hudEcoTimer = 20;
+      const sm = App.Eco.summary();
+      setTextIfChanged(avgHungerEl, 'avgHunger', `${sm.vitality}%`);
+      setTextIfChanged(vitalTagEl, 'vitalTag', sm.vLevel >= 2 ? sm.vLabel : '');
+      setTextIfChanged(waterNo3El, 'waterNo3', sm.no3.toFixed(0));
+      const vLv = String(sm.vLevel);
+      const wLv = String(sm.water.level);
+      if (vitalUnitEl && hudCache.vLv !== vLv) { hudCache.vLv = vLv; vitalUnitEl.dataset.level = vLv; }
+      if (waterUnitEl && hudCache.wLv !== wLv) { hudCache.wLv = wLv; waterUnitEl.dataset.level = wLv; }
+      // 有警示時頂部數據不自動淡出
+      const alert = sm.vLevel >= 2 || sm.water.level >= 2;
+      if (hudCache.ecoAlert !== alert) { hudCache.ecoAlert = alert; document.body.classList.toggle('eco-alert', alert); }
+      if (ecoOpenBtn) {
+        const label = `缸況：蝦 ${state.shrimps.length}/${App.MAX_SHRIMPS} 隻，硝酸鹽 ${sm.no3.toFixed(0)} ppm（${sm.water.label}），VITALITY ${sm.vitality}（${sm.vLabel}）。打開缸況面板`;
+        if (hudCache.ecoLabel !== label) { hudCache.ecoLabel = label; ecoOpenBtn.setAttribute('aria-label', label); }
+      }
+      // 換水按鈕：硝酸鹽偏高以上才掛提醒標籤，讀屏也一併念出數值
+      if (waterBtn && waterBadge) {
+        const warn = sm.water.level >= 2;
+        const badgeText = warn ? `NO₃ ${sm.no3.toFixed(0)}` : '';
+        if (hudCache.wBadge !== badgeText) {
+          hudCache.wBadge = badgeText;
+          waterBadge.textContent = badgeText;
+          waterBadge.hidden = !warn;
+          waterBadge.dataset.level = wLv;
+          waterBtn.setAttribute('aria-label', warn ? `換水（硝酸鹽 ${sm.no3.toFixed(0)} ppm，${sm.water.label}）` : '換水');
+        }
+      }
+      if (waterPanelOpen) renderWaterPanel();
+      if (dockMoreBtn) {
+        const on = state.mode === 'tap' || Boolean(musicBtnEl && musicBtnEl.classList.contains('playing'));
+        if (hudCache.moreOn !== on) { hudCache.moreOn = on; dockMoreBtn.classList.toggle('has-on', on); }
+      }
+    }
+    if (App.EcoUI) App.EcoUI.update();
 
     if (state.selectedShrimpId !== null) {
       const target = state.shrimps.find((s) => s.id === state.selectedShrimpId);
@@ -650,14 +1006,27 @@
         closeShrimpCard();
       } else {
         const sp = SPECIES[target.speciesKey];
-        const hVal = Math.round(target.hunger);
+        // 營養（慢慢變化的儲備）與健康
+        const hVal = Math.round(target.nutrition);
+        const hpVal = Math.round(target.health);
         const genderTag = target.gender === 'F' ? '母蝦 ♀' : '公蝦 ♂';
         const gradeTag = target.crystalGrade ? ` · ${CRYSTAL_GRADES[target.crystalGrade].label}` : '';
-        const barColor = hVal < 35 ? '#f08c7d' : '#6be8b5';
+        const barColor = hVal < 25 ? '#f08c7d' : '#6be8b5';
+        const hpColor = hpVal < 35 ? '#f08c7d' : (hpVal < 60 ? '#f2c46b' : '#6be8b5');
+        setTextIfChanged(cardHealthText, 'cardHealthText', `${hpVal}%`);
+        if (cardHealthBar && hudCache.cardHpW !== hpVal) { hudCache.cardHpW = hpVal; cardHealthBar.style.width = `${hpVal}%`; }
+        if (cardHealthBar && hudCache.cardHpC !== hpColor) { hudCache.cardHpC = hpColor; cardHealthBar.style.background = hpColor; }
+        if (cardLife && App.Eco) {
+          const d = App.Eco.describeShrimp(target);
+          setTextIfChanged(cardLife, 'cardLife', d.text);
+          const w = d.warn ? '1' : '';
+          if (hudCache.cardLifeWarn !== w) { hudCache.cardLifeWarn = w; cardLife.dataset.warn = w; }
+        }
         if (hudCache.cardDot !== sp.dotColor) { hudCache.cardDot = sp.dotColor; cardDot.style.background = sp.dotColor; }
         setTextIfChanged(cardTitle, 'cardTitle', target.getDisplayName());
         setTextIfChanged(cardSpeciesSub, 'cardSpeciesSub', sp.tag);
-        setTextIfChanged(cardMeta, 'cardMeta', `${genderTag}${gradeTag} ｜ ${target.getGrowthStage()}（已進食 ${target.mealsEaten} 次）\n${target.getStatusLabel()}`);
+        const growTag = target.growth < 1 ? `（成長 ${Math.floor(target.growth * 100)}%）` : '';
+        setTextIfChanged(cardMeta, 'cardMeta', `${genderTag}${gradeTag} ｜ ${target.getGrowthStage()}${growTag}\n${target.getStatusLabel()}`);
         setTextIfChanged(cardHungerText, 'cardHungerText', `${hVal}%`);
         if (hudCache.cardBarW !== hVal) { hudCache.cardBarW = hVal; cardHungerBar.style.width = `${hVal}%`; }
         if (hudCache.cardBarC !== barColor) { hudCache.cardBarC = barColor; cardHungerBar.style.background = barColor; }
@@ -665,44 +1034,99 @@
     }
   }
 
-  function refillFeedingTray() {
-    const MAX_TRAY_PELLETS = 12;
-    if (state.pellets.length >= MAX_TRAY_PELLETS) {
-      App.showToast('玻璃餵食皿中的蝦糧仍十分充足，米蝦正細細享用中');
-      return;
-    }
-    const tray = state.feedingTray;
-    const addCount = Math.min(4, MAX_TRAY_PELLETS - state.pellets.length);
-    const waterTopY = state.tankTop + (state.tankBottom - state.tankTop) * 0.06;
+  const MAX_TRAY_PELLETS = 12;
 
+  // 這次要投入的蝦糧：每顆在食盤裡的落點（x、z）與相對食盤的位置
+  function makePelletSpecs(addCount) {
+    const tray = state.feedingTray;
+    const trayZ = tray.z || 114;
+    const specs = [];
     for (let i = 0; i < addCount; i++) {
       const ang = (i / Math.max(1, addCount)) * Math.PI * 2 + Math.random() * 0.85;
       const dist = (0.22 + Math.sqrt(Math.random()) * 0.42) * tray.rx;
       const offsetX = Math.cos(ang) * dist;
       const offsetZ = Math.sin(ang) * dist;
-      const offsetY = (offsetZ / Math.max(1, tray.rx)) * (tray.ry * 0.72);
-      const pellet = {
-        id: Math.floor(state.time * 1000) + i + Math.floor(Math.random() * 999),
+      specs.push({
+        offsetX,
+        offsetZ,
+        offsetY: (offsetZ / Math.max(1, tray.rx)) * (tray.ry * 0.72),
         x: tray.x + offsetX * 0.48,
-        y: waterTopY + 10 + i * 14,
-        vy: 10 + i * 2.5,
-        trayOffsetX: offsetX,
-        trayOffsetY: offsetY,
-        trayOffsetZ: offsetZ,
-        age: 0,
-        settled: false,
-        soakTime: 0,
-        massRemain: 1.0,
-        seed: Math.random() * 10
-      };
-      const trayZ = tray.z || 114;
-      PhysicsEngine.spawnPelletBody(pellet, trayZ + offsetZ * 0.48);
-      state.pellets.push(pellet);
+        z: trayZ + offsetZ * 0.48
+      });
     }
+    return specs;
+  }
+
+  // 一顆蝦糧在水面下 y 處開始下沉（之後由物理沉進食盤）
+  function spawnPellet(spec, i, y, vy) {
+    const pellet = {
+      id: Math.floor(state.time * 1000) + i + Math.floor(Math.random() * 999),
+      x: spec.x,
+      y,
+      vy,
+      trayOffsetX: spec.offsetX,
+      trayOffsetY: spec.offsetY,
+      trayOffsetZ: spec.offsetZ,
+      age: 0,
+      settled: false,
+      soakTime: 0,
+      massRemain: 1.0,
+      seed: Math.random() * 10
+    };
+    PhysicsEngine.spawnPelletBody(pellet, spec.z);
+    state.pellets.push(pellet);
+  }
+
+  function pelletRoom() {
+    if (state.pellets.length >= MAX_TRAY_PELLETS) {
+      App.showToast('玻璃餵食皿中的蝦糧仍十分充足，米蝦正細細享用中');
+      return 0;
+    }
+    return Math.min(4, MAX_TRAY_PELLETS - state.pellets.length);
+  }
+
+  // 無框裸缸：直接把蝦糧投進食盤上方的水裡
+  function refillFeedingTray() {
+    const addCount = pelletRoom();
+    if (!addCount) return;
+    const tray = state.feedingTray;
+    const waterTopY = state.tankTop + (state.tankBottom - state.tankTop) * 0.06;
+    makePelletSpecs(addCount).forEach((spec, i) => spawnPellet(spec, i, waterTopY + 10 + i * 14, 10 + i * 2.5));
 
     App.pushWaterWave3D(tray.x, tray.z || 114, 0.82);
     SoundEngine.playPlop();
     App.showToast(`已投入 ${addCount} 顆高密度沉底蝦糧，待沉入皿中軟化後米蝦將循味爬來細啃`);
+  }
+
+  // 投餵：智能缸走上蓋內的自動餵食器（螺旋轉 1 秒，飼料一顆顆落進水裡）；無框裸缸直接投
+  function feedShrimp() {
+    if (!(state.tankStyle === 'smart' && Ada3DEngine.smartReady && Ada3DEngine.smartReady())) {
+      refillFeedingTray();
+      return;
+    }
+    if (Ada3DEngine.isAutoFeeding()) {
+      App.showToast('自動餵食器運轉中…', 1600);
+      return;
+    }
+    const addCount = pelletRoom();
+    if (!addCount) return;
+    const waterTopY = state.tankTop + (state.tankBottom - state.tankTop) * 0.058;
+    const started = Ada3DEngine.startAutoFeed(
+      makePelletSpecs(addCount),
+      (spec, i) => {
+        // 落到水面：減速後慢慢沉進食盤
+        spawnPellet(spec, i, waterTopY + 3, 14);
+        App.pushWaterWave3D(spec.x, spec.z, 0.32);
+        if (i === 0) SoundEngine.playPlop();
+      },
+      () => App.showToast(`自動餵食完成：${addCount} 顆沉底蝦糧正慢慢沉進食盤，軟化後米蝦會循味爬來細啃`, 3200)
+    );
+    if (!started) {
+      refillFeedingTray();
+      return;
+    }
+    SoundEngine.playLightSwitch();
+    App.showToast('自動餵食器啟動', 1400);
   }
 
   function tapGlass(worldX, worldY, worldZ = 18, glassFace = 'front') {
@@ -731,13 +1155,26 @@
   }
 
   function openShrimpCard(shrimp) {
+    if (state.selectedShrimpId !== shrimp.id) disarmRehome();
     state.selectedShrimpId = shrimp.id;
     renameRow.classList.remove('open');
     shrimpCard.classList.add('visible');
     updateHUD();
   }
 
+  // 送養：按第一次變成「確定送養？」，4 秒內再按一次才移出缸外
+  let rehomeArmTimer = 0;
+  function disarmRehome() {
+    clearTimeout(rehomeArmTimer);
+    rehomeArmTimer = 0;
+    if (rehomeBtn && rehomeBtn.dataset.armed) {
+      delete rehomeBtn.dataset.armed;
+      rehomeBtn.textContent = '送養';
+    }
+  }
+
   function closeShrimpCard() {
+    disarmRehome();
     state.selectedShrimpId = null;
     renameRow.classList.remove('open');
     shrimpCard.classList.remove('visible');
@@ -767,10 +1204,597 @@
     return null;
   }
 
+  // =========================================================
+  // 自由造景編輯器：選取、拖曳、旋轉、縮放、高度、複製、刪除、新增（主景與造景共用）
+  //   state.sel = { kind: 'decor' | 'rock' | 'wood' | 'stem' | 'grass', id }
+  //   主景（rock／wood／stem／grass）改的是 state.scape 的比例資料，再重新產生實際物件
+  // =========================================================
+  const HARD_SPEC_KEY = { rock: 'rocks', wood: 'woods', stem: 'stems', grass: 'grass' };
+  const HARD_LIST = {
+    rock: () => state.rocks || [],
+    wood: () => state.valleyWoods || [],
+    stem: () => state.stemClusters || [],
+    grass: () => state.grassClusters || []
+  };
+  const HARD_MAKE = {
+    rock: (sp) => App.materializeRock(sp),
+    wood: (sp) => App.materializeWood(sp),
+    stem: (sp) => App.materializeStem(sp),
+    grass: (sp) => App.materializeGrass(sp)
+  };
+  const HARD_NAME = { stone: '主景石', lava: '火山石', black: '層理黑岩', wood: '主景流木', stem: '有莖草叢', grass: '細葉草叢' };
+  const rockName = (sp) => (sp.k === 'black' ? HARD_NAME.black : (sp.lava ? HARD_NAME.lava : HARD_NAME.stone));
+  const isPlantKind = (k) => k === 'stem' || k === 'grass';
+  const physKind = (k) => (isPlantKind(k) ? 'plant' : k);
+  const isClumpDecor = (d) => d && (d.type === 'plant' || d.type === 'redPlant' || d.type === 'javaFern');
+  state.sel = null;
+  state.dragHard = null;
+  let hardCommitTimer = 0;
+
+  function findHard(kind, id) {
+    const list = HARD_LIST[kind] ? HARD_LIST[kind]() : [];
+    for (let i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function findSpec(kind, id) {
+    const arr = state.scape && state.scape[HARD_SPEC_KEY[kind]];
+    if (!arr) return null;
+    for (let i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i];
+    return null;
+  }
+  function selectedDecor() {
+    if (!state.sel || state.sel.kind !== 'decor') return null;
+    return state.decorations.find((d) => d.id === state.sel.id) || null;
+  }
+  function selectObject(kind, id) {
+    state.sel = kind ? { kind, id } : null;
+    state.selectedDecorId = kind === 'decor' ? id : null;
+    syncDecorActionButtons();
+  }
+
+  // 選取物件的名稱（顯示在面板與 HUD 標籤）
+  function selectionLabel() {
+    if (!state.sel) return '';
+    if (state.sel.kind === 'decor') {
+      const d = selectedDecor();
+      return d ? DECOR_META[d.type].name : '';
+    }
+    const sp = findSpec(state.sel.kind, state.sel.id);
+    if (!sp) return '';
+    if (state.sel.kind === 'rock') return rockName(sp);
+    return HARD_NAME[state.sel.kind];
+  }
+
+  // 依選取的物件種類，啟用或停用面板上的工具按鈕
   function syncDecorActionButtons() {
-    const hasSelection = state.selectedDecorId !== null;
-    flipDecorBtn.disabled = !hasSelection;
-    deleteDecorBtn.disabled = !hasSelection;
+    const k = state.sel ? state.sel.kind : null;
+    const d = selectedDecor();
+    const has = Boolean(k) && (k !== 'decor' || Boolean(d));
+    const canRotate = has && !isPlantKind(k);
+    const canScale = has && !isPlantKind(k);
+    const canHeight = has && (isPlantKind(k) || isClumpDecor(d));
+    flipDecorBtn.disabled = !(k === 'decor' && d);
+    deleteDecorBtn.disabled = !has;
+    const setDis = (el, v) => { if (el) el.disabled = !v; };
+    setDis(rotLeftBtn, canRotate);
+    setDis(rotRightBtn, canRotate);
+    setDis(scaleDownBtn, canScale);
+    setDis(scaleUpBtn, canScale);
+    setDis(heightDownBtn, canHeight);
+    setDis(heightUpBtn, canHeight);
+    setDis(dupDecorBtn, has);
+    // 換品種：水草換顏色／種類；主景石在青龍石與火山石之間切換（層理黑岩不適用）
+    const selSpec = k === 'rock' ? findSpec('rock', state.sel.id) : null;
+    setDis(varietyBtn, has && (isPlantKind(k) || Boolean(selSpec && selSpec.k === 'stone')));
+    if (decorSelName) {
+      decorSelName.textContent = has
+        ? `已選取：${selectionLabel()}`
+        : '點選缸內的石頭、流木或水草來編輯';
+    }
+  }
+
+  // 世界座標的半徑換算成螢幕上的像素（視角縮放、透視都考慮）
+  function projRadius(x, y2D, z, r) {
+    const a = Ada3DEngine.worldToScreen(x, y2D, z);
+    const b = Ada3DEngine.worldToScreen(x + r, y2D, z);
+    const c = Ada3DEngine.worldToScreen(x, y2D, z + r);
+    if (!a.visible) return 0;
+    return Math.max(8, Math.hypot(b.x - a.x, b.y - a.y), Math.hypot(c.x - a.x, c.y - a.y) * 0.6);
+  }
+
+  // 每件主景的「把手」：中心點（2D y）與點選範圍的半寬、半高
+  function forEachHardHandle(cb) {
+    for (const r of state.rocks || []) {
+      if (r.field) cb('rock', r.id, r.x, r.baseY - r.H * 0.45, r.z, r.W * 0.5 + 6, r.H * 0.5 + 6);
+      else cb('rock', r.id, r.x, r.y - r.ry * 0.55, r.z, r.rx + 6, r.ry * 0.95 + 6);
+    }
+    for (const w of state.valleyWoods || []) {
+      cb('wood', w.id, w.x, w.y - 70 * w.scale, w.z, 70 * w.scale, 80 * w.scale);
+    }
+    for (const c of state.stemClusters || []) {
+      cb('stem', c.id, c.x, App.getSubstrateY(c.x, c.z) - c.maxH * 0.5, c.z, Math.max(26, c.count * 4.2), c.maxH * 0.5);
+    }
+    for (const c of state.grassClusters || []) {
+      const K = App.GRASS_KIND[c.kind] || App.GRASS_KIND.hair;
+      cb('grass', c.id, c.x, App.getSubstrateY(c.x, c.z) - c.maxH * 0.45, c.z, Math.max(22, c.count * K.gap * 0.55), c.maxH * 0.5);
+    }
+  }
+
+  // 主景的點選範圍：取中心點投影到螢幕，用橢圓判斷
+  function hitTestHardscapeScreen(sx, sy) {
+    let best = null;
+    let bestD = 1.0;
+    forEachHardHandle((kind, id, x, y2D, z, rw, rh) => {
+      const scr = Ada3DEngine.worldToScreen(x, y2D, z);
+      if (!scr.visible) return;
+      const pw = projRadius(x, y2D, z, rw);
+      const ph = Math.max(10, pw * (rh / Math.max(1, rw)));
+      const dx = (sx - scr.x) / pw, dy = (sy - scr.y) / ph;
+      const dn = dx * dx + dy * dy;
+      // 同樣命中時，選比較前面（z 大）的
+      const score = dn - z * 0.0004;
+      if (dn < 1 && score < bestD) { bestD = score; best = { kind, id }; }
+    });
+    return best;
+  }
+
+  // 造景模式的主景標記：未選取畫小圓點（表示可以拖），選取的畫虛線橢圓與名稱
+  function drawHardscapeHud() {
+    const sel = state.sel;
+    const hz = state.halfDepth || 220;
+    forEachHardHandle((kind, id, x, y2D, z, rw, rh) => {
+      const scr = Ada3DEngine.worldToScreen(x, y2D, z);
+      if (!scr.visible) return;
+      const isSel = Boolean(sel && sel.kind === kind && sel.id === id);
+      if (!isSel) {
+        hudCtx.beginPath();
+        hudCtx.arc(scr.x, scr.y, 3.4, 0, Math.PI * 2);
+        hudCtx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+        hudCtx.fill();
+        hudCtx.lineWidth = 1;
+        hudCtx.strokeStyle = 'rgba(18, 26, 26, 0.55)';
+        hudCtx.stroke();
+        return;
+      }
+      const pw = projRadius(x, y2D, z, rw);
+      const ph = Math.max(10, pw * (rh / Math.max(1, rw)));
+      hudCtx.save();
+      hudCtx.strokeStyle = 'rgba(242, 213, 152, 0.95)';
+      hudCtx.lineWidth = 1.6;
+      hudCtx.setLineDash([5, 4]);
+      hudCtx.beginPath();
+      hudCtx.ellipse(scr.x, scr.y, pw, ph, 0, 0, Math.PI * 2);
+      hudCtx.stroke();
+      hudCtx.setLineDash([]);
+      const sp = findSpec(kind, id);
+      const depthTag = z < -hz * 0.24 ? '後景' : (z > hz * 0.18 ? '前景' : '中景');
+      let detail = '';
+      if (sp) {
+        if (isPlantKind(kind)) detail = `高度 ${Math.round(sp.h * 100)}%`;
+        else detail = `${(sp.s || 1).toFixed(2)}x · ${Math.round(((sp.rot || 0) * 180) / Math.PI)}°`;
+      }
+      const label = `${selectionLabel()} · ${depthTag}${detail ? ' · ' + detail : ''}`;
+      hudCtx.font = '400 10.5px "Inter", "Noto Sans TC", sans-serif';
+      const pillW = Math.max(110, hudCtx.measureText(label).width + 22);
+      const ly = Math.max(14, scr.y - ph - 16);
+      hudCtx.fillStyle = 'rgba(18, 26, 26, 0.86)';
+      hudCtx.beginPath();
+      hudCtx.roundRect(scr.x - pillW / 2, ly - 10, pillW, 19, 9);
+      hudCtx.fill();
+      hudCtx.fillStyle = '#ffffff';
+      hudCtx.textAlign = 'center';
+      hudCtx.textBaseline = 'middle';
+      hudCtx.fillText(label, scr.x, ly - 0.5);
+      hudCtx.restore();
+    });
+  }
+
+  // 依造景資料更新一件主景的實際物件；locate = true 時順便做擺放避讓（不穿出玻璃、不壓食盤）
+  function refreshHardItem(kind, spec, locate) {
+    const obj = findHard(kind, spec.id);
+    if (!obj) return null;
+    Object.assign(obj, HARD_MAKE[kind](spec));
+    if (locate) {
+      const tw = Math.max(1, state.tankRight - state.tankLeft);
+      const hz = Math.max(1, state.halfDepth || 220);
+      const p = PhysicsEngine.resolveHardscapePlacement(physKind(kind), obj, obj.x, obj.z);
+      spec.x = round3((p.x - state.tankLeft) / tw);
+      spec.z = round3(p.z / hz);
+      Object.assign(obj, HARD_MAKE[kind](spec));
+    }
+    Ada3DEngine.previewHardscape(physKind(kind), obj);
+    if (kind === 'rock') PhysicsEngine.liftShrimpsOntoRock(obj);
+    return obj;
+  }
+
+  // 主景編輯完成：重新產生碎石、草毯、附生草，重建主景 3D 與碰撞，蝦重新找落腳處
+  function commitHardscapeEdit() {
+    clearTimeout(hardCommitTimer);
+    hardCommitTimer = 0;
+    App.rebuildDerivedScape();
+    Ada3DEngine.rebuildHardscape3D();
+    PhysicsEngine.syncStaticRocks();
+    // 造景小物不可被移動過來的主景壓住：重新做一次擺放避讓
+    for (const d of state.decorations) resettleDecor(d);
+    const tp = PhysicsEngine.resolveTrayPlacement(state.feedingTray.x, state.feedingTray.z || 114);
+    if (Math.abs(tp.x - state.feedingTray.x) > 0.5 || Math.abs(tp.z - (state.feedingTray.z || 114)) > 0.5) {
+      state.feedingTray.x = tp.x;
+      state.feedingTray.z = tp.z;
+      App.syncFeedingTrayY();
+      PhysicsEngine.syncTray(true);
+    }
+    releaseShrimpAnchors();
+    saveState();
+  }
+  // 連續操作（滾輪、按住按鈕、雙指）時延後重建，避免每一格都重建
+  function scheduleHardCommit() {
+    clearTimeout(hardCommitTimer);
+    hardCommitTimer = setTimeout(commitHardscapeEdit, 320);
+  }
+
+  function resettleDecor(d) {
+    const resolved = PhysicsEngine.resolveDecorPlacement(d, d.x, App.getDecorZ(d));
+    const yOff = (d.type === 'shell' || d.type === 'seiryu') ? 2 : 5;
+    d.x = resolved.x;
+    d.z = resolved.z;
+    d.y = App.getSubstrateY(d.x, d.z) + yOff;
+    PhysicsEngine.rebuildWoodCapsules();
+  }
+
+  const wrapAngle = (a) => {
+    let v = a % (Math.PI * 2);
+    if (v > Math.PI) v -= Math.PI * 2;
+    if (v < -Math.PI) v += Math.PI * 2;
+    return round3(v);
+  };
+
+  // 對選取的物件做一個編輯動作
+  //   op: 'rotate'（amount = 弧度）、'scale'（倍率）、'height'（倍率）、'setRotate'／'setScale'／'setHeight'（絕對值，雙指手勢用）
+  function editSelected(op, amount, opts = {}) {
+    if (!state.sel) return;
+    const k = state.sel.kind;
+    if (k === 'decor') {
+      const d = selectedDecor();
+      if (!d) return;
+      if (op === 'rotate') d.rot = wrapAngle((d.rot || 0) + amount);
+      else if (op === 'setRotate') d.rot = wrapAngle(amount);
+      else if (op === 'scale') d.scale = Math.max(0.68, Math.min(1.48, d.scale * amount));
+      else if (op === 'setScale') d.scale = Math.max(0.68, Math.min(1.48, amount));
+      else if (op === 'height' && isClumpDecor(d)) d.h = Math.max(0.5, Math.min(1.8, (d.h || 1) * amount));
+      else if (op === 'setHeight' && isClumpDecor(d)) d.h = Math.max(0.5, Math.min(1.8, amount));
+      else return;
+      resettleDecor(d);
+      if (!opts.quiet) saveState();
+      return;
+    }
+    const sp = findSpec(k, state.sel.id);
+    if (!sp) return;
+    if (op === 'rotate' || op === 'setRotate') {
+      if (isPlantKind(k)) return;
+      sp.rot = wrapAngle(op === 'rotate' ? (sp.rot || 0) + amount : amount);
+    } else if (op === 'scale' || op === 'setScale') {
+      if (isPlantKind(k)) return;
+      const lo = k === 'wood' ? 0.6 : 0.5, hi = k === 'wood' ? 1.4 : 1.8;
+      const prev = sp.s || 1;
+      let ns = Math.max(lo, Math.min(hi, op === 'scale' ? prev * amount : amount));
+      if (sp.k === 'black') {
+        // 黑岩的網格依尺寸快取：以 0.05 為一格，避免連續縮放時每一格都重新產生網格
+        ns = Math.round(ns / 0.05) * 0.05;
+        if (op === 'scale' && Math.abs(ns - prev) < 0.001) ns = prev + (amount > 1 ? 0.05 : -0.05);
+        ns = Math.max(lo, Math.min(hi, ns));
+      }
+      sp.s = Math.round(ns * 100) / 100;
+    } else if (op === 'height' || op === 'setHeight') {
+      if (!isPlantKind(k)) return;
+      const hi = k === 'stem' ? 0.85 : 0.8;
+      sp.h = round3(Math.max(0.06, Math.min(hi, op === 'height' ? sp.h * amount : amount)));
+    } else {
+      return;
+    }
+    refreshHardItem(k, sp, true);
+    if (!opts.noCommit) scheduleHardCommit();
+  }
+
+  // 刪除選取的物件
+  function deleteSelected() {
+    if (!state.sel) return;
+    const k = state.sel.kind;
+    if (k === 'decor') {
+      const idx = state.decorations.findIndex((d) => d.id === state.sel.id);
+      if (idx === -1) return;
+      const removed = state.decorations.splice(idx, 1)[0];
+      PhysicsEngine.rebuildWoodCapsules();
+      selectObject(null);
+      SoundEngine.playPlaceDecor();
+      saveState();
+      App.showToast(`已移除「${DECOR_META[removed.type].name}」`);
+      return;
+    }
+    const arr = state.scape && state.scape[HARD_SPEC_KEY[k]];
+    if (!arr) return;
+    const idx = arr.findIndex((sp) => sp.id === state.sel.id);
+    if (idx === -1) return;
+    const name = selectionLabel();
+    Ada3DEngine.hideHardscape(physKind(k), state.sel.id);
+    arr.splice(idx, 1);
+    App.materializeScape(state.scape);
+    selectObject(null);
+    commitHardscapeEdit();
+    SoundEngine.playPlaceDecor();
+    App.showToast(`已移除「${name}」`);
+  }
+
+  // 複製選取的物件（放在旁邊）
+  function duplicateSelected() {
+    if (!state.sel) return;
+    const k = state.sel.kind;
+    if (k === 'decor') {
+      const d = selectedDecor();
+      if (!d) return;
+      if (state.decorations.length >= App.MAX_DECORATIONS) {
+        App.showToast(`造景已達上限（${App.MAX_DECORATIONS} 件）`);
+        return;
+      }
+      const copy = App.createDecoration(d.type, {
+        x: d.x + 46 * d.scale, z: App.getDecorZ(d) + 18, scale: d.scale, flip: d.flip, rot: d.rot, h: d.h, seed: d.seed + 3.7
+      });
+      resettleDecor(copy);
+      state.decorations.push(copy);
+      PhysicsEngine.triggerHardscapeDrop(copy, PhysicsEngine.getDecorFootprintRadius(copy));
+      PhysicsEngine.rebuildWoodCapsules();
+      selectObject('decor', copy.id);
+      SoundEngine.playPlaceDecor();
+      saveState();
+      return;
+    }
+    addHardscape(k, findSpec(k, state.sel.id));
+  }
+
+  // 新增主景：kind = 'stone' | 'black' | 'wood' | 'stem' | 'grass'；template 給定時複製它
+  function addHardscape(kind, template) {
+    if (!state.scape) return;
+    const sc = state.scape;
+    const specKind = kind === 'stone' || kind === 'black' ? 'rock' : kind;
+    const key = HARD_SPEC_KEY[specKind];
+    const limit = specKind === 'rock' ? App.MAX_HARDSCAPE_ROCKS : (specKind === 'wood' ? App.MAX_HERO_WOODS : App.MAX_PLANT_CLUSTERS);
+    if (sc[key].length >= limit) {
+      App.showToast(`這類物件已達上限（${limit} 件）`);
+      return;
+    }
+    const pre = specKind === 'rock' ? 'r' : (specKind === 'wood' ? 'w' : (specKind === 'stem' ? 'p' : 'g'));
+    const id = `${pre}${sc.nextId++}`;
+    let sp;
+    if (template) {
+      sp = JSON.parse(JSON.stringify(template));
+      sp.id = id;
+      sp.x = Math.min(0.95, sp.x + 0.06);
+      sp.z = Math.max(-0.95, Math.min(0.95, sp.z + 0.06));
+      delete sp.epi;
+    } else {
+      const x = 0.3 + Math.random() * 0.4;
+      if (kind === 'black') {
+        sp = { id, k: 'black', x, z: -0.1, w: 0.11, h: 0.26, d: 0.22, rot: (Math.random() - 0.5) * 0.8, s: 1,
+          taper: 0.72, peakX: (Math.random() - 0.5) * 0.3, dip: 0.08, layers: 6, jag: 0.8, moss: true, seed: 2000 + Math.floor(Math.random() * 5000) };
+      } else if (kind === 'stone') {
+        sp = { id, k: 'stone', x, z: -0.05, rx: 0.07, ry: 0.12, tilt: (Math.random() - 0.5) * 0.5, moss: true,
+          rot: 0, s: 1, seed: 20 + Math.floor(Math.random() * 200) };
+      } else if (kind === 'wood') {
+        sp = { id, side: Math.random() < 0.5 ? 'left' : 'right', x, z: -0.2, rot: 0, s: 0.9 };
+      } else if (kind === 'stem') {
+        const pal = App.STEM_PALETTES[Math.floor(Math.random() * App.STEM_PALETTES.length)];
+        sp = { id, x, z: -0.62, n: 11, h: 0.42, pal, s: 1 };
+      } else {
+        sp = { id, kind: 'hair', x, z: -0.5, n: 8, h: 0.26, s: 1 };
+      }
+    }
+    sc[key].push(sp);
+    App.materializeScape(sc);
+    refreshHardItem(specKind, sp, true);
+    App.rebuildDerivedScape();
+    Ada3DEngine.rebuildHardscape3D();
+    selectObject(specKind, id);
+    commitHardscapeEdit();
+    SoundEngine.playPlaceDecor();
+    const nm = specKind === 'rock' ? rockName(sp) : HARD_NAME[specKind];
+    App.showToast(`已放入「${nm}」：拖曳移動，旋轉、縮放、高度在下方面板調整`, 3000);
+  }
+
+  // 換品種：有莖草叢換顏色；細葉草叢換種類（細毛、帶狀、緞帶）
+  const GRASS_KIND_ORDER = ['hair', 'band', 'ribbon'];
+  const GRASS_KIND_NAME = { hair: '細毛草', band: '帶狀草', ribbon: '緞帶草' };
+  function cycleVariety() {
+    if (!state.sel) return false;
+    const k = state.sel.kind;
+    if (k === 'rock') {
+      // 主景石：青龍石 ↔ 火山石（只換外觀，位置與碰撞不變）
+      const rs = findSpec('rock', state.sel.id);
+      if (!rs || rs.k !== 'stone') return false;
+      if (rs.lava) delete rs.lava;
+      else rs.lava = true;
+      refreshHardItem('rock', rs, false);
+      commitHardscapeEdit();
+      syncDecorActionButtons();
+      App.showToast(`換成「${rockName(rs)}」`, 1600);
+      return true;
+    }
+    if (!isPlantKind(k)) return false;
+    const sp = findSpec(k, state.sel.id);
+    if (!sp) return false;
+    if (k === 'stem') {
+      const pals = App.STEM_PALETTES;
+      sp.pal = pals[(pals.indexOf(sp.pal) + 1) % pals.length];
+    } else {
+      sp.kind = GRASS_KIND_ORDER[(GRASS_KIND_ORDER.indexOf(sp.kind) + 1) % GRASS_KIND_ORDER.length];
+      App.showToast(`換成「${GRASS_KIND_NAME[sp.kind]}」`, 1600);
+    }
+    refreshHardItem(k, sp, true);
+    commitHardscapeEdit();
+    return true;
+  }
+
+  // 依序選取缸內所有物件（鍵盤與螢幕閱讀器使用者也能選到每一件）
+  function cycleSelection(dir) {
+    const list = [];
+    for (const r of state.rocks || []) list.push(['rock', r.id]);
+    for (const w of state.valleyWoods || []) list.push(['wood', w.id]);
+    for (const c of state.stemClusters || []) list.push(['stem', c.id]);
+    for (const c of state.grassClusters || []) list.push(['grass', c.id]);
+    for (const d of state.decorations) list.push(['decor', d.id]);
+    if (!list.length) {
+      App.showToast('缸內還沒有物件，可以從上方分頁放入石頭、流木或水草');
+      return;
+    }
+    let idx = -1;
+    if (state.sel) idx = list.findIndex((e) => e[0] === state.sel.kind && e[1] === state.sel.id);
+    const next = idx < 0 ? (dir > 0 ? 0 : list.length - 1) : (idx + dir + list.length) % list.length;
+    selectObject(list[next][0], list[next][1]);
+  }
+
+  // 方向鍵微調位置：dxr 是缸寬比例，dzr 是半深比例
+  function nudgeSelected(dxr, dzr) {
+    if (!state.sel) return;
+    const tw = Math.max(1, state.tankRight - state.tankLeft);
+    const hz = Math.max(1, state.halfDepth || 220);
+    if (state.sel.kind === 'decor') {
+      const d = selectedDecor();
+      if (!d) return;
+      const zLim = Math.max(60, hz - 32);
+      const r = PhysicsEngine.resolveDecorPlacement(d, d.x + dxr * tw, Math.max(-zLim, Math.min(zLim, App.getDecorZ(d) + dzr * hz)));
+      d.x = r.x;
+      d.z = r.z;
+      d.y = App.getSubstrateY(d.x, d.z) + ((d.type === 'shell' || d.type === 'seiryu') ? 2 : 5);
+      PhysicsEngine.rebuildWoodCapsules();
+      saveState();
+      return;
+    }
+    const k = state.sel.kind;
+    const sp = findSpec(k, state.sel.id);
+    const obj = findHard(k, state.sel.id);
+    if (!sp || !obj) return;
+    const p = PhysicsEngine.resolveHardscapePlacement(physKind(k), obj, obj.x + dxr * tw, Math.max(-(hz - 14), Math.min(hz - 14, obj.z + dzr * hz)));
+    sp.x = round3((p.x - state.tankLeft) / tw);
+    sp.z = round3(p.z / hz);
+    Object.assign(obj, HARD_MAKE[k](sp));
+    Ada3DEngine.previewHardscape(physKind(k), obj);
+    if (k === 'wood') PhysicsEngine.rebuildWoodCapsules();
+    if (k === 'rock') PhysicsEngine.liftShrimpsOntoRock(obj);
+    scheduleHardCommit();
+  }
+
+  // 拖曳主景：左右跟著游標，上下拖曳改變前後位置；每一格都做擺放避讓
+  function dragHardTo(sx, sy) {
+    const dh = state.dragHard;
+    const obj = findHard(dh.kind, dh.id);
+    const sp = findSpec(dh.kind, dh.id);
+    if (!obj || !sp) return;
+    if (!dh.moved && Math.hypot(sx - dh.startX, sy - dh.startY) < 4) return;
+    dh.moved = true;
+    const tw = Math.max(1, state.tankRight - state.tankLeft);
+    const hz = Math.max(1, state.halfDepth || 220);
+    const zLim = hz - 14;
+    const candZ = Math.max(-zLim, Math.min(zLim, dh.startZ + (sy - dh.startY) * 1.45));
+    const wPt = Ada3DEngine.screenToWorld(sx, sy, candZ);
+    const p = PhysicsEngine.resolveHardscapePlacement(physKind(dh.kind), obj, wPt.x + dh.offX, candZ);
+    sp.x = round3((p.x - state.tankLeft) / tw);
+    sp.z = round3(p.z / hz);
+    Object.assign(obj, HARD_MAKE[dh.kind](sp));
+    Ada3DEngine.previewHardscape(physKind(dh.kind), obj);
+    if (dh.kind === 'wood') PhysicsEngine.rebuildWoodCapsules();
+    if (dh.kind === 'rock') PhysicsEngine.liftShrimpsOntoRock(obj);
+  }
+
+  // ---- 雙指手勢（手機）：兩指距離 = 縮放（水草為高度），兩指轉動 = 旋轉
+  const touchPts = new Map();
+  const pinch = { active: false, d0: 1, a0: 0, s0: 1, r0: 0, h0: 1, changed: false, pendingCommit: false, prevSel: null, downAt: 0, downX: 0, downY: 0 };
+  function pinchGeom() {
+    const it = touchPts.values();
+    const a = it.next().value;
+    const b = it.next().value;
+    return { d: Math.max(12, Math.hypot(b.x - a.x, b.y - a.y)), a: Math.atan2(b.y - a.y, b.x - a.x) };
+  }
+  function selValues() {
+    if (!state.sel) return null;
+    if (state.sel.kind === 'decor') {
+      const d = selectedDecor();
+      return d ? { s: d.scale, r: d.rot || 0, h: d.h || 1 } : null;
+    }
+    const sp = findSpec(state.sel.kind, state.sel.id);
+    return sp ? { s: sp.s || 1, r: sp.rot || 0, h: sp.h || 1 } : null;
+  }
+  function beginPinch() {
+    const v = selValues();
+    if (!v) return;
+    if (state.dragHard && state.dragHard.moved) pinch.pendingCommit = true;
+    state.dragHard = null;
+    state.draggingDecorId = null;
+    state.draggingTray = false;
+    const g = pinchGeom();
+    pinch.active = true;
+    pinch.d0 = g.d;
+    pinch.a0 = g.a;
+    pinch.s0 = v.s;
+    pinch.r0 = v.r;
+    pinch.h0 = v.h;
+    pinch.changed = false;
+  }
+  function updatePinch() {
+    if (touchPts.size < 2 || !state.sel) return;
+    const g = pinchGeom();
+    const ratio = g.d / pinch.d0;
+    let dA = g.a - pinch.a0;
+    if (dA > Math.PI) dA -= Math.PI * 2;
+    if (dA < -Math.PI) dA += Math.PI * 2;
+    const opts = { noCommit: true, quiet: true };
+    if (isPlantKind(state.sel.kind)) {
+      editSelected('setHeight', pinch.h0 * ratio, opts);
+    } else {
+      editSelected('setScale', pinch.s0 * ratio, opts);
+      editSelected('setRotate', pinch.r0 - dA, opts);
+    }
+    pinch.changed = true;
+  }
+  function endPinch() {
+    pinch.active = false;
+    const changed = pinch.changed || pinch.pendingCommit;
+    pinch.changed = false;
+    pinch.pendingCommit = false;
+    if (!state.sel || !changed) return;
+    if (state.sel.kind === 'decor') {
+      const d = selectedDecor();
+      if (d) resettleDecor(d);
+      saveState();
+    } else {
+      commitHardscapeEdit();
+    }
+  }
+
+  // 按住按鈕可連續調整（旋轉、縮放、高度）；鍵盤 Enter／空白鍵仍是單次
+  function bindRepeat(btn, fn) {
+    if (!btn) return;
+    let timer = 0;
+    let fromPointer = false;
+    const stop = () => {
+      clearTimeout(timer);
+      clearInterval(timer);
+      timer = 0;
+    };
+    btn.addEventListener('pointerdown', (evt) => {
+      if (btn.disabled || evt.button !== 0) return;
+      fromPointer = true;
+      fn();
+      stop();
+      timer = setTimeout(() => {
+        timer = setInterval(() => {
+          if (btn.disabled) { stop(); return; }
+          fn();
+        }, 90);
+      }, 380);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach((t) => btn.addEventListener(t, stop));
+    btn.addEventListener('click', () => {
+      if (fromPointer) { fromPointer = false; return; }
+      fn();
+    });
   }
 
   function getScreenCoords(evt) {
@@ -817,8 +1841,20 @@
       return;
     }
 
+    // 智能缸：點上蓋掀開／闔上左蓋，點前緣螢幕換下一張狀態卡
+    const lidHit = state.tankStyle === 'smart' && Ada3DEngine.hitSmartLid ? Ada3DEngine.hitSmartLid(sx, sy) : null;
+    if (lidHit === 'screen') {
+      Ada3DEngine.nextSmartCard();
+      SoundEngine.playGlassTap();
+      return;
+    }
+    if (lidHit === 'lid') {
+      toggleLid();
+      return;
+    }
+
     if (hitTestTrayScreen(sx, sy)) {
-      refillFeedingTray();
+      feedShrimp();
       return;
     }
 
@@ -837,7 +1873,7 @@
     }
 
     if (state.selectedShrimpId !== null) closeShrimpCard();
-    if (pickerOpen || viewPanelOpen || settingsOpen || (App.MusicPlayer && App.MusicPlayer.isOpen)) closeSubPopovers();
+    if (pickerOpen || viewPanelOpen || settingsOpen || waterPanelOpen || dockMoreOpen || (App.MusicPlayer && App.MusicPlayer.isOpen)) closeSubPopovers();
   }
 
   function handlePointerDown(evt) {
@@ -847,10 +1883,38 @@
 
     if (state.mode === 'decor') {
       if (evt.button === 2) return;
+      // 雙指：縮放／旋轉／調高度（手機）
+      touchPts.set(evt.pointerId, { x: sx, y: sy });
+      if (hudCanvas.setPointerCapture) {
+        try { hudCanvas.setPointerCapture(evt.pointerId); } catch (_) {}
+      }
+      if (touchPts.size === 1) {
+        // 記下第一指按下前的選取：雙指手勢通常是「先選好物件，再兩指一起放上去」，
+        // 第一指剛好落在空白處（取消了選取）時，要還原成原本選取的物件
+        pinch.prevSel = state.sel ? { kind: state.sel.kind, id: state.sel.id } : null;
+        pinch.downAt = performance.now();
+        pinch.downX = sx;
+        pinch.downY = sy;
+      }
+      if (touchPts.size === 2) {
+        const first = touchPts.values().next().value;
+        const quick = performance.now() - pinch.downAt < 450 && Math.hypot(first.x - pinch.downX, first.y - pinch.downY) < 12;
+        if (quick && pinch.prevSel && !state.sel) {
+          state.dragHard = null;
+          state.draggingDecorId = null;
+          state.draggingTray = false;
+          selectObject(pinch.prevSel.kind, pinch.prevSel.id);
+        }
+        if (state.sel) {
+          beginPinch();
+          return;
+        }
+      }
+      if (touchPts.size > 2 || pinch.active) return;
       if (hitTestTrayScreen(sx, sy)) {
         const curTrayZ = state.feedingTray.z || 114;
         const wPt = Ada3DEngine.screenToWorld(sx, sy, curTrayZ);
-        state.selectedDecorId = null;
+        selectObject(null);
         state.draggingDecorId = null;
         state.draggingTray = true;
         state.dragOffsetX = state.feedingTray.x - wPt.x;
@@ -870,22 +1934,33 @@
       if (hit) {
         const curZ = App.getDecorZ(hit);
         const wPt = Ada3DEngine.screenToWorld(sx, sy, curZ);
-        state.selectedDecorId = hit.id;
+        selectObject('decor', hit.id);
         state.draggingDecorId = hit.id;
         state.draggingTray = false;
         state.dragOffsetX = hit.x - wPt.x;
         state.dragStartScreenY = sy;
         state.dragStartZ = curZ;
         hudCanvas.style.cursor = 'grabbing';
-        if (hudCanvas.setPointerCapture) {
-          try { hudCanvas.setPointerCapture(evt.pointerId); } catch (_) {}
-        }
-      } else {
-        state.selectedDecorId = null;
+        return;
+      }
+      // 主景：石頭、黑岩、流木、水草叢
+      const hard = hitTestHardscapeScreen(sx, sy);
+      if (hard) {
+        const obj = findHard(hard.kind, hard.id);
+        selectObject(hard.kind, hard.id);
         state.draggingDecorId = null;
         state.draggingTray = false;
+        if (obj) {
+          const wPt = Ada3DEngine.screenToWorld(sx, sy, obj.z);
+          state.dragHard = { kind: hard.kind, id: hard.id, offX: obj.x - wPt.x, startX: sx, startY: sy, startZ: obj.z, moved: false };
+          hudCanvas.style.cursor = 'grabbing';
+        }
+        return;
       }
-      syncDecorActionButtons();
+      selectObject(null);
+      state.draggingDecorId = null;
+      state.draggingTray = false;
+      state.dragHard = null;
       return;
     }
 
@@ -964,6 +2039,15 @@
     }
 
     if (state.mode === 'decor') {
+      if (touchPts.has(evt.pointerId)) touchPts.set(evt.pointerId, { x: sx, y: sy });
+      if (pinch.active) {
+        updatePinch();
+        return;
+      }
+      if (state.dragHard) {
+        dragHardTo(sx, sy);
+        return;
+      }
       if (state.draggingTray) {
         const zLim = Math.max(60, (state.halfDepth || 220) - 48);
         const candZ = Math.max(-zLim, Math.min(zLim, state.dragStartZ + (sy - state.dragStartScreenY) * 1.45));
@@ -993,7 +2077,7 @@
         target.settleVy = 0;
         return;
       }
-      const hover = hitTestTrayScreen(sx, sy) || hitTestDecorationScreen(sx, sy);
+      const hover = hitTestTrayScreen(sx, sy) || hitTestDecorationScreen(sx, sy) || hitTestHardscapeScreen(sx, sy);
       hudCanvas.style.cursor = hover ? 'grab' : 'default';
       return;
     }
@@ -1030,6 +2114,29 @@
       return;
     }
 
+    if (evt && touchPts.has(evt.pointerId)) touchPts.delete(evt.pointerId);
+    if (pinch.active) {
+      if (touchPts.size < 2) endPinch();
+      if (evt && hudCanvas.releasePointerCapture) {
+        try { hudCanvas.releasePointerCapture(evt.pointerId); } catch (_) {}
+      }
+      return;
+    }
+    if (state.dragHard) {
+      const dh = state.dragHard;
+      state.dragHard = null;
+      if (dh.moved) {
+        commitHardscapeEdit();
+        const obj = findHard(dh.kind, dh.id);
+        if (obj) App.pushWaterWave3D(obj.x, obj.z, isPlantKind(dh.kind) ? 0.3 : 0.55);
+        SoundEngine.playPlaceDecor();
+      }
+      hudCanvas.style.cursor = 'grab';
+      if (evt && hudCanvas.releasePointerCapture) {
+        try { hudCanvas.releasePointerCapture(evt.pointerId); } catch (_) {}
+      }
+      return;
+    }
     if (state.draggingTray) {
       App.syncFeedingTrayY();
       PhysicsEngine.triggerHardscapeDrop(state.feedingTray, 37.5);
@@ -1070,9 +2177,14 @@
     state.mode = nextMode;
     modeTapBtn.classList.toggle('active', nextMode === 'tap');
     modeDecorBtn.classList.toggle('active', nextMode === 'decor');
+    // 讀屏軟體：模式切換鈕念出目前是否開著
+    modeTapBtn.setAttribute('aria-pressed', nextMode === 'tap' ? 'true' : 'false');
+    modeDecorBtn.setAttribute('aria-pressed', nextMode === 'decor' ? 'true' : 'false');
     decorPanel.classList.toggle('visible', nextMode === 'decor');
+    document.body.classList.toggle('decor-editing', nextMode === 'decor');
 
     if (nextMode === 'decor') {
+      if (App.EcoUI && App.EcoUI.isOpen()) App.EcoUI.close();
       if (state.cruiseOn) {
         state.cruiseOn = false;
         syncToggleButtons();
@@ -1082,9 +2194,14 @@
       hudCanvas.style.cursor = 'default';
       syncDecorActionButtons();
     } else {
-      state.selectedDecorId = null;
+      // 離開造景模式：還在等待的主景重建馬上完成，並取消選取
+      if (hardCommitTimer) commitHardscapeEdit();
+      selectObject(null);
       state.draggingDecorId = null;
       state.draggingTray = false;
+      state.dragHard = null;
+      pinch.active = false;
+      touchPts.clear();
       hudCanvas.style.cursor = nextMode === 'tap' ? 'pointer' : 'default';
     }
   }
@@ -1104,17 +2221,16 @@
     item.y = App.getSubstrateY(item.x, item.z) + yOff;
     state.decorations.push(item);
     PhysicsEngine.triggerHardscapeDrop(item, PhysicsEngine.getDecorFootprintRadius(item));
-    state.selectedDecorId = item.id;
-    syncDecorActionButtons();
+    selectObject('decor', item.id);
     App.pushWaterWave3D(item.x, App.getDecorZ(item), 0.55);
     SoundEngine.playPlaceDecor();
     saveState();
-    App.showToast(`已置入「${DECOR_META[type].name}」：上下左右拖曳可調整前後景深，滾輪可縮放尺寸`, 3200);
+    App.showToast(`已放入「${DECOR_META[type].name}」：拖曳移動，旋轉、縮放在下方工具列調整`, 3000);
   }
 
   function addShrimpBySpecies(spKey) {
     if (state.shrimps.length >= App.MAX_SHRIMPS) {
-      App.showToast(`裸缸生態已達理想密度（${App.MAX_SHRIMPS} 隻）`);
+      App.showToast(`缸內已達上限 ${App.MAX_SHRIMPS} 隻：可以在蝦的觀察卡「送養」騰出空間`, 3200);
       return;
     }
     const resolvedKey = (spKey === 'random' || !SPECIES[spKey])
@@ -1122,7 +2238,8 @@
       : spKey;
     const x = state.tankLeft + (state.tankRight - state.tankLeft) * (0.20 + Math.random() * 0.60);
     const startY = state.tankTop + 36;
-    const newShrimp = new Shrimp({ speciesKey: resolvedKey, x, y: startY });
+    // 店裡買來的通常是亞成蝦到成蝦
+    const newShrimp = new Shrimp({ speciesKey: resolvedKey, x, y: startY, growth: Math.min(1, 0.78 + Math.random() * 0.3) });
     const landX = Math.max(state.tankLeft + 34, Math.min(state.tankRight - 34, x + (Math.random() - 0.5) * 110));
     newShrimp.startSwimTo(landX, App.getPerchY(landX, newShrimp.zDepth), newShrimp.zDepth, true);
     state.shrimps.push(newShrimp);
@@ -1138,13 +2255,57 @@
   // =========================================================
   // 5. 存檔與狀態同步（支援雙構圖獨立造景存檔）
   // =========================================================
+  // 啟動時先讀出缸型（缸的尺寸要在第一次建立 3D 前決定）；沒有存檔時預設智能缸
+  function readSavedTankStyle() {
+    try {
+      const keys = [App.STORAGE_KEY, ...(App.LEGACY_STORAGE_KEYS || [])];
+      for (const k of keys) {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        return parsed && parsed.tankStyle === 'rimless' ? 'rimless' : 'smart';
+      }
+    } catch (_) {}
+    return 'smart';
+  }
+
+  // 智能缸：掀開／闔上上蓋左半邊（點上蓋或設定裡的按鈕）
+  function toggleLid(force) {
+    if (!(Ada3DEngine.smartReady && Ada3DEngine.smartReady())) return;
+    const open = Ada3DEngine.toggleSmartLid(force);
+    SoundEngine.playLightSwitch();
+    syncToggleButtons();
+    App.showToast(open ? '已掀開上蓋左半邊' : '已闔上上蓋', 1400);
+  }
+
+  function showSmartIntro() {
+    if (state.tankStyle !== 'smart' || state.smartIntroShown) return;
+    state.smartIntroShown = true;
+    App.showToast('智能缸：點上蓋可以掀開左半邊，前緣螢幕顯示水溫與狀態；「設定」裡可以切回無框裸缸', 5200);
+    saveState();
+  }
+
+  // 切換缸型：智能缸要在缸頂上方留出上蓋的高度，缸的尺寸會變，走和改視窗大小相同的流程
+  function setTankStyle(next) {
+    if (state.tankStyle === next) return;
+    state.tankStyle = next;
+    resizeAll();
+    PhysicsEngine.syncTray(true);
+    syncToggleButtons();
+    SoundEngine.playLightSwitch();
+    saveState();
+    if (next === 'smart' && !state.smartIntroShown) showSmartIntro();
+    else App.showToast(next === 'smart' ? '已切換為智能缸：ABS 底座、上蓋與前緣螢幕、自動餵食器' : '已切換為無框超白玻璃裸缸', 2600);
+  }
+
   function saveState() {
     try {
       const tw = Math.max(1, state.tankRight - state.tankLeft);
-      state.savedLayouts[state.layoutStyle] = serializeCurrentLayout();
+      storeActiveSlot();
       const payload = {
-        layoutStyle: state.layoutStyle,
-        savedLayouts: state.savedLayouts,
+        layoutStyle: state.scapePreview ? ((activeSlot() || {}).base || state.layoutStyle) : state.layoutStyle,
+        scapeSlots: state.scapeSlots,
+        activeSlotId: state.scapePreview ? state.scapePreview.returnSlotId : state.activeSlotId,
         viewMode: state.viewMode,
         orbitYaw: Math.round(Ada3DEngine.orbitYaw * 1000) / 1000,
         orbitPitch: Math.round(Ada3DEngine.orbitPitch * 1000) / 1000,
@@ -1154,6 +2315,8 @@
         freeTargetRz: Math.round((Ada3DEngine.freeTargetZ / Math.max(1, state.halfDepth || 220)) * 1000) / 1000,
         lightMode: state.lightMode,
         deskMode: state.deskMode,
+        tankStyle: state.tankStyle,
+        smartIntroShown: Boolean(state.smartIntroShown),
         flowOn: state.flowOn,
         soundOn: state.soundOn,
         ambienceOn: state.ambienceOn,
@@ -1171,12 +2334,17 @@
           gender: s.gender,
           crystalGrade: s.crystalGrade,
           scale: s.scale,
-          facing: s.facing
-        }))
+          facing: s.facing,
+          ...(App.Eco ? App.Eco.shrimpFields(s) : {})
+        })),
+        eco: App.Eco ? App.Eco.serialize() : undefined,
+        ecoIntroShown: Boolean(state.ecoIntroShown)
       };
       localStorage.setItem(App.STORAGE_KEY, JSON.stringify(payload));
     } catch (_) {}
   }
+
+  App.requestSave = () => saveState();
 
   function loadState() {
     try {
@@ -1199,12 +2367,24 @@
       if (!parsed || !Array.isArray(parsed.shrimps) || parsed.shrimps.length === 0) return false;
 
       const tw = state.tankRight - state.tankLeft;
-      state.layoutStyle = LAYOUT_THEMES[parsed.layoutStyle] ? parsed.layoutStyle : 'valley';
-      if (parsed.savedLayouts && typeof parsed.savedLayouts === 'object') {
-        state.savedLayouts.valley = parsed.savedLayouts.valley || null;
-        state.savedLayouts.iwagumi = parsed.savedLayouts.iwagumi || null;
-        state.savedLayouts.blackrock = parsed.savedLayouts.blackrock || null;
+      state.layoutStyle = isBase(parsed.layoutStyle) ? parsed.layoutStyle : 'valley';
+      // 造景槽：新版直接讀取；舊版（每種構圖一份存檔）自動轉成三個造景槽
+      if (Array.isArray(parsed.scapeSlots) && parsed.scapeSlots.length) {
+        state.scapeSlots = parsed.scapeSlots
+          .filter((sl) => sl && typeof sl.id === 'string' && isBase(sl.base))
+          .slice(0, MAX_SCAPE_SLOTS)
+          .map((sl) => ({ id: sl.id, name: String(sl.name || LAYOUT_THEMES[sl.base].shortName).slice(0, 24), base: sl.base, snap: sl.snap || null }));
       }
+      if (!state.scapeSlots.length) {
+        state.scapeSlots = defaultSlots();
+        if (parsed.savedLayouts && typeof parsed.savedLayouts === 'object') {
+          for (const sl of state.scapeSlots) sl.snap = parsed.savedLayouts[sl.base] || null;
+        }
+      }
+      const wanted = state.scapeSlots.find((sl) => sl.id === parsed.activeSlotId)
+        || state.scapeSlots.find((sl) => sl.base === state.layoutStyle)
+        || state.scapeSlots[0];
+      state.activeSlotId = wanted.id;
 
       state.viewMode = VIEW_PRESETS[parsed.viewMode] ? parsed.viewMode : 'front';
       if (typeof parsed.orbitYaw === 'number') Ada3DEngine.orbitYaw = parsed.orbitYaw;
@@ -1219,19 +2399,17 @@
       }
       state.lightMode = LIGHT_THEMES[parsed.lightMode] ? parsed.lightMode : 'solar';
       state.deskMode = parsed.deskMode === 'concrete' ? 'concrete' : 'walnut';
+      // 缸型在啟動時已先讀過（決定缸的尺寸），這裡只讀提示是否顯示過
+      state.smartIntroShown = Boolean(parsed.smartIntroShown);
       state.flowOn = parsed.flowOn !== false;
       state.soundOn = parsed.soundOn !== false;
       state.ambienceOn = parsed.ambienceOn !== false;
       state.dofLevel = typeof parsed.dofLevel === 'number' ? parsed.dofLevel : 2;
       state.nextShrimpId = Number(parsed.nextShrimpId) || (parsed.shrimps.length + 1);
 
-      // 依據載入的構圖重建 3D 地形與岩石水草
-      App.buildAquascapeData();
-      Ada3DEngine.rebuildEnvironment3D();
+      // 依據使用中的造景槽重建 3D 地形、主景與造景
+      activateSnapshot(wanted.snap, wanted.base);
       Ada3DEngine.updateDeskSurface();
-
-      applyLayoutSnapshot(state.savedLayouts[state.layoutStyle], state.layoutStyle);
-      PhysicsEngine.syncStaticRocks();
 
       state.shrimps = parsed.shrimps.slice(0, App.MAX_SHRIMPS).map((item) => {
         const x = state.tankLeft + (item.tankRatio ?? 0.5) * tw;
@@ -1248,9 +2426,22 @@
           gender: item.gender,
           crystalGrade: item.crystalGrade,
           scale: item.scale,
-          facing: item.facing
+          facing: item.facing,
+          // 生命週期欄位（舊存檔沒有時，Shrimp 會視為健康的成蝦）
+          adultScale: item.adultScale,
+          growth: item.growth,
+          health: item.health,
+          nutrition: item.nutrition,
+          age: item.age,
+          eggs: item.eggs,
+          eggAge: item.eggAge,
+          eggDuration: item.eggDuration,
+          moltTimer: item.moltTimer,
+          breedCooldown: item.breedCooldown
         });
       });
+      if (App.Eco) App.Eco.load(parsed.eco);
+      state.ecoIntroShown = parsed.ecoIntroShown === true;
 
       // 若舊存檔尚未加入新登場的「綠翡翠米蝦」，自動溫柔補入 2 隻停棲於青龍石上，不影響玩家既有造景與命名蝦！
       if (!parsed.greenJadeSeeded && state.shrimps.length <= App.MAX_SHRIMPS - 2 && !state.shrimps.some((s) => s.speciesKey === 'greenJade')) {
@@ -1291,15 +2482,19 @@
     presetValleyBtn.classList.toggle('active', state.layoutStyle === 'valley');
     presetIwagumiBtn.classList.toggle('active', state.layoutStyle === 'iwagumi');
     if (presetBlackrockBtn) presetBlackrockBtn.classList.toggle('active', state.layoutStyle === 'blackrock');
+    if (presetBlankBtn) presetBlankBtn.classList.toggle('active', state.layoutStyle === 'blank');
     resetModalTitle.textContent = lt.resetTitle;
     resetModalDesc.textContent = lt.resetDesc;
 
     const curVp = VIEW_PRESETS[state.viewMode] || VIEW_PRESETS.front;
     viewBtn.classList.toggle('active', viewPanelOpen || (state.viewMode !== 'front' && !state.cruiseOn));
     viewBtn.setAttribute('data-tip', `視角：${curVp.shortLabel}`);
+    viewBtn.setAttribute('aria-expanded', viewPanelOpen ? 'true' : 'false');
     resetFreeCamBtn.hidden = state.viewMode !== 'orbit' || state.cruiseOn;
     viewPickBtns.forEach((btn) => {
-      btn.classList.toggle('active', !state.cruiseOn && btn.dataset.view === state.viewMode);
+      const on = !state.cruiseOn && btn.dataset.view === state.viewMode;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     if (freeCamHint) {
       freeCamHint.classList.toggle('visible', state.mode !== 'decor' && !state.cruiseOn && state.viewMode === 'orbit');
@@ -1314,6 +2509,16 @@
 
     setBtnLabel(surfaceBtn, state.deskMode === 'concrete' ? '檯面：清水模' : '檯面：胡桃木');
 
+    const tsBtn = document.getElementById('tankStyleBtn');
+    if (tsBtn) setBtnLabel(tsBtn, state.tankStyle === 'smart' ? '缸型：智能缸' : '缸型：無框裸缸');
+    const lBtn = document.getElementById('lidBtn');
+    if (lBtn) {
+      const lidOpen = Boolean(Ada3DEngine.isSmartLidOpen && Ada3DEngine.isSmartLidOpen());
+      lBtn.hidden = state.tankStyle !== 'smart';
+      setBtnLabel(lBtn, lidOpen ? '上蓋：掀開' : '上蓋：闔上');
+      lBtn.classList.toggle('active', lidOpen);
+      lBtn.setAttribute('aria-pressed', lidOpen ? 'true' : 'false');
+    }
     setBtnLabel(flowBtn, state.flowOn ? '水流：開' : '水流：關');
     flowBtn.classList.toggle('active', state.flowOn);
     flowBtn.classList.toggle('muted-off', !state.flowOn);
@@ -1467,6 +2672,9 @@
     const renderAlpha = Math.max(0, Math.min(1, physicsAccumulator / fixedDt));
     state.renderAlpha = renderAlpha;
 
+    // 生態與生命週期（只在看著水族箱時計時，電視牆畫面會暫停）
+    if (App.Eco) App.Eco.tick(rawFrameDt);
+
     // 視覺介面與攝影機平滑追焦使用顯示器原生幀率區間，提供絲滑 6-DOF 手感
     const visualDt = Math.min(0.05, rawFrameDt);
     stepAutoFadeUI(visualDt);
@@ -1546,6 +2754,49 @@
     heldKeys.delete(evt.code);
   });
 
+  function handleDecorKey(evt) {
+    const k = evt.key;
+    if (k === '[' || k === ']') {
+      cycleSelection(k === ']' ? 1 : -1);
+      return true;
+    }
+    if (!state.sel) return false;
+    const fine = evt.shiftKey ? 0.04 : 0.012;
+    if (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') {
+      evt.preventDefault();
+      if (k === 'ArrowLeft') nudgeSelected(-fine, 0);
+      else if (k === 'ArrowRight') nudgeSelected(fine, 0);
+      else if (k === 'ArrowUp') nudgeSelected(0, -fine * 3);
+      else nudgeSelected(0, fine * 3);
+      return true;
+    }
+    if ((k === 'r' || k === 'R') && !evt.ctrlKey && !evt.metaKey) {
+      editSelected('rotate', (evt.shiftKey ? -1 : 1) * (Math.PI / 12));
+      return true;
+    }
+    if (k === '+' || k === '=' || k === '-' || k === '_') {
+      const up = k === '+' || k === '=';
+      if (isPlantKind(state.sel.kind)) editSelected('height', up ? 1.11 : 0.9);
+      else editSelected('scale', up ? 1.075 : 0.93);
+      return true;
+    }
+    if (k === 'Delete' || k === 'Backspace') {
+      evt.preventDefault();
+      deleteSelected();
+      return true;
+    }
+    if ((k === 'd' || k === 'D') && (evt.ctrlKey || evt.metaKey)) {
+      evt.preventDefault();
+      duplicateSelected();
+      return true;
+    }
+    if (k === 'Escape') {
+      selectObject(null);
+      return true;
+    }
+    return false;
+  }
+
   window.addEventListener('keydown', (evt) => {
     wakeUI();
     if (document.activeElement === renameInput) {
@@ -1555,9 +2806,14 @@
     }
     if (resetModal.classList.contains('open')) return;
     const tgt = evt.target;
-    if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
+    if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT' || tgt.isContentEditable)) return;
     // 電視牆畫面沒有水族箱：飛行鍵與快捷鍵都不作用（Esc 由 music.js 處理返回）
     if (App.tvScreenOn === true) return;
+
+    // 造景模式：編輯快捷鍵（方向鍵移動、R 旋轉、＋－縮放、[ ] 切換選取、Delete 移除、Ctrl＋D 複製、Esc 取消選取）
+    const inTabs = Boolean(tgt && tgt.closest && tgt.closest('[role="tablist"]'));
+    if (state.mode === 'decor' && !inTabs && handleDecorKey(evt)) return;
+    if (inTabs && evt.key.startsWith('Arrow')) return;
 
     if (FLY_KEY_CODES.has(evt.code) && !evt.ctrlKey && !evt.altKey && !evt.metaKey) {
       if (evt.code === 'Space' || evt.code.startsWith('Arrow')) evt.preventDefault();
@@ -1573,6 +2829,7 @@
       const idx = Number(evt.key) - 1;
       if (VIEW_MODES[idx]) switchViewMode(VIEW_MODES[idx]);
     } else if (evt.key === 'Escape') {
+      if (App.EcoUI && App.EcoUI.isOpen()) App.EcoUI.close();
       closeSubPopovers();
       if (state.mode === 'decor') setMode('observe');
     }
@@ -1595,18 +2852,14 @@
     if (resetModal.classList.contains('open')) return;
     evt.preventDefault();
     if (state.mode === 'decor') {
-      if (state.selectedDecorId !== null) {
-        const target = state.decorations.find((d) => d.id === state.selectedDecorId);
-        if (target) {
-          const factor = evt.deltaY < 0 ? 1.07 : 0.935;
-          target.scale = Math.max(0.68, Math.min(1.48, target.scale * factor));
-          const resolved = PhysicsEngine.resolveDecorPlacement(target, target.x, App.getDecorZ(target));
-          const yOff = (target.type === 'shell' || target.type === 'seiryu') ? 2 : 5;
-          target.x = resolved.x;
-          target.z = resolved.z;
-          target.y = App.getSubstrateY(target.x, target.z) + yOff;
-          saveState();
-        }
+      // 滾輪：縮放（水草為高度）；Shift＋滾輪：旋轉；Alt＋滾輪：高度
+      if (state.sel) {
+        const delta = evt.deltaY || evt.deltaX;
+        if (!delta) return;
+        const up = delta < 0;
+        if (evt.shiftKey) editSelected('rotate', (up ? 1 : -1) * (Math.PI / 24));
+        else if (evt.altKey || isPlantKind(state.sel.kind)) editSelected('height', up ? 1.06 : 1 / 1.06);
+        else editSelected('scale', up ? 1.07 : 0.935);
       }
       return;
     }
@@ -1660,7 +2913,7 @@
   modeFeedBtn.addEventListener('click', () => {
     if (state.mode === 'decor') setMode('observe');
     closeSubPopovers();
-    refillFeedingTray();
+    feedShrimp();
   });
 
   modeTapBtn.addEventListener('click', () => {
@@ -1683,7 +2936,9 @@
       App.showToast('已完成造景微調');
     } else {
       setMode('decor');
-      App.showToast('進入 3D 造景配置：可切換「深山溪谷／青龍山岳」，上下左右拖曳調整景深、滾輪縮放尺寸', 3400);
+      App.showToast(TOUCH_UI
+        ? '自由造景：點選石頭、流木或水草，拖曳移動（上下拖曳改前後），雙指縮放與旋轉'
+        : '自由造景：點選石頭、流木或水草，拖曳移動（上下拖曳改前後），滾輪縮放、Shift＋滾輪旋轉', 4200);
     }
   });
 
@@ -1698,7 +2953,7 @@
   addShellDecorBtn.addEventListener('click', () => addNewDecoration('shell'));
 
   flipDecorBtn.addEventListener('click', () => {
-    if (state.selectedDecorId === null) return;
+    if (!selectedDecor()) return;
     const target = state.decorations.find((d) => d.id === state.selectedDecorId);
     if (!target) return;
     target.flip *= -1;
@@ -1712,19 +2967,23 @@
     saveState();
   });
 
-  deleteDecorBtn.addEventListener('click', () => {
-    if (state.selectedDecorId === null) return;
-    const idx = state.decorations.findIndex((d) => d.id === state.selectedDecorId);
-    if (idx !== -1) {
-      const removed = state.decorations.splice(idx, 1)[0];
-      PhysicsEngine.rebuildWoodCapsules();
-      state.selectedDecorId = null;
-      syncDecorActionButtons();
-      SoundEngine.playPlaceDecor();
-      saveState();
-      App.showToast(`已移除「${DECOR_META[removed.type].name}」`);
-    }
-  });
+  deleteDecorBtn.addEventListener('click', deleteSelected);
+  dupDecorBtn.addEventListener('click', duplicateSelected);
+  if (varietyBtn) varietyBtn.addEventListener('click', cycleVariety);
+  if (selPrevBtn) selPrevBtn.addEventListener('click', () => cycleSelection(-1));
+  if (selNextBtn) selNextBtn.addEventListener('click', () => cycleSelection(1));
+  bindRepeat(rotLeftBtn, () => editSelected('rotate', Math.PI / 12));
+  bindRepeat(rotRightBtn, () => editSelected('rotate', -Math.PI / 12));
+  bindRepeat(scaleDownBtn, () => editSelected('scale', 0.93));
+  bindRepeat(scaleUpBtn, () => editSelected('scale', 1.075));
+  bindRepeat(heightDownBtn, () => editSelected('height', 0.9));
+  bindRepeat(heightUpBtn, () => editSelected('height', 1.11));
+  if (addStoneBtn) addStoneBtn.addEventListener('click', () => addHardscape('stone'));
+  if (addBlackRockBtn) addBlackRockBtn.addEventListener('click', () => addHardscape('black'));
+  if (addHeroWoodBtn) addHeroWoodBtn.addEventListener('click', () => addHardscape('wood'));
+  if (addStemBtn) addStemBtn.addEventListener('click', () => addHardscape('stem'));
+  if (addGrassBtn) addGrassBtn.addEventListener('click', () => addHardscape('grass'));
+  if (presetBlankBtn) presetBlankBtn.addEventListener('click', () => switchLayoutStyle('blank'));
 
   doneDecorBtn.addEventListener('click', () => {
     setMode('observe');
@@ -1739,7 +2998,37 @@
     pickerOpen = next;
     shrimpPickerPanel.classList.toggle('visible', pickerOpen);
     addShrimpBtn.classList.toggle('active', pickerOpen);
+    addShrimpBtn.setAttribute('aria-expanded', pickerOpen ? 'true' : 'false');
   });
+
+  if (waterBtn && waterPanel) {
+    waterBtn.addEventListener('click', () => {
+      if (state.mode === 'decor') setMode('observe');
+      const next = !waterPanelOpen;
+      closeSubPopovers();
+      setWaterPanelOpen(next);
+    });
+    const doWater = (fraction) => {
+      if (App.EcoUI && App.EcoUI.changeWater) App.EcoUI.changeWater(fraction);
+      hudEcoTimer = 0; // 立刻更新標籤與面板
+      renderWaterPanel();
+    };
+    document.getElementById('waterPanel30Btn').addEventListener('click', () => doWater(0.3));
+    document.getElementById('waterPanel50Btn').addEventListener('click', () => doWater(0.5));
+    document.getElementById('waterPanelEcoBtn').addEventListener('click', () => {
+      closeSubPopovers();
+      if (App.EcoUI && App.EcoUI.open) App.EcoUI.open();
+    });
+  }
+
+  if (dockMoreBtn) {
+    dockMoreBtn.addEventListener('click', () => {
+      if (state.mode === 'decor') setMode('observe');
+      const next = !dockMoreOpen;
+      closeSubPopovers();
+      setDockMoreOpen(next);
+    });
+  }
 
   speciesPickBtns.forEach((btn) => {
     btn.addEventListener('click', () => addShrimpBySpecies(btn.dataset.species));
@@ -1768,6 +3057,7 @@
     settingsOpen = next;
     settingsPanel.classList.toggle('visible', settingsOpen);
     settingsToggleBtn.classList.toggle('active', settingsOpen);
+    settingsToggleBtn.setAttribute('aria-expanded', settingsOpen ? 'true' : 'false');
   });
 
   viewBtn.addEventListener('click', () => {
@@ -1826,6 +3116,11 @@
     App.showToast(state.deskMode === 'concrete' ? '已切換檯面為「安藤風建築清水模」' : '已切換檯面為「溫潤北美胡桃木實木桌」');
   });
 
+  const tankStyleBtn = document.getElementById('tankStyleBtn');
+  const lidBtn = document.getElementById('lidBtn');
+  if (tankStyleBtn) tankStyleBtn.addEventListener('click', () => setTankStyle(state.tankStyle === 'smart' ? 'rimless' : 'smart'));
+  if (lidBtn) lidBtn.addEventListener('click', () => toggleLid());
+
   flowBtn.addEventListener('click', () => {
     state.flowOn = !state.flowOn;
     SoundEngine.syncAmbience();
@@ -1834,7 +3129,8 @@
       PhysicsEngine.applyWaterWaveImpulse(state.lilyPipe.x, state.lilyPipe.y, 0.45);
     }
     saveState();
-    App.showToast(state.flowOn ? '玻璃百合管出水循環已開啟' : '已切換為靜水拍攝模式（水面如鏡）');
+    const outName = state.tankStyle === 'smart' ? '過濾器出水' : '玻璃百合管出水循環';
+    App.showToast(state.flowOn ? `${outName}已開啟` : '已切換為靜水拍攝模式（水面如鏡）');
   });
 
   ambienceBtn.addEventListener('click', () => {
@@ -1857,6 +3153,25 @@
     SoundEngine.playLightSwitch();
     saveState();
   });
+
+  if (rehomeBtn) {
+    rehomeBtn.addEventListener('click', () => {
+      const target = state.shrimps.find((s) => s.id === state.selectedShrimpId);
+      if (!target || !App.Eco) return;
+      if (!rehomeBtn.dataset.armed) {
+        rehomeBtn.dataset.armed = '1';
+        rehomeBtn.textContent = '確定送養？';
+        rehomeArmTimer = setTimeout(disarmRehome, 4000);
+        App.showToast(`再按一次「確定送養？」：${target.getDisplayName()} 會離開這個缸`, 3200);
+        return;
+      }
+      disarmRehome();
+      const name = App.Eco.rehome(target.id);
+      closeShrimpCard();
+      if (name) App.showToast(`已把 ${name} 送養給喜歡蝦的朋友，缸裡多了一點空間`, 3200);
+    });
+    rehomeBtn.addEventListener('blur', disarmRehome);
+  }
 
   renameShrimpBtn.addEventListener('click', () => {
     const target = state.shrimps.find((s) => s.id === state.selectedShrimpId);
@@ -1898,7 +3213,11 @@
     state.pellets = [];
     state.molts = [];
     state.pearlingQueue = [];
-    state.savedLayouts[state.layoutStyle] = null;
+    // 重新翻缸：使用中的造景槽清掉所有編輯，回到範本（預覽分享的造景時只重設預覽畫面，不動自己的造景槽）
+    state.scape = null;
+    if (activeSlot() && !state.scapePreview) activeSlot().snap = null;
+    state.sel = null;
+    state.dragHard = null;
     state.viewMode = 'front';
     state.cruiseOn = false;
     Ada3DEngine.targetUserZoom = 1.0;
@@ -1913,6 +3232,7 @@
     App.syncFeedingTrayY();
     PhysicsEngine.syncTray(true);
     App.spawnInitialShrimps();
+    if (App.Eco) App.Eco.reset(); // 重新翻缸：新水、清空紀錄
     syncToggleButtons();
     syncDecorActionButtons();
     saveState();
@@ -1936,6 +3256,7 @@
     if (typeof CANNON === 'undefined') {
       console.warn('Cannon.js 未載入：飼料將改用內建簡易物理');
     }
+    state.tankStyle = readSavedTankStyle();
     App.syncTankMetrics();
     Ada3DEngine.init(canvas3D);
     PhysicsEngine.init();
@@ -1945,10 +3266,15 @@
     PhysicsEngine.syncTray(true);
 
     if (!loadState()) {
+      if (App.Eco) App.Eco.reset();
+      state.scapeSlots = defaultSlots();
+      state.activeSlotId = (state.scapeSlots.find((sl) => sl.base === state.layoutStyle) || state.scapeSlots[0]).id;
       App.spawnDefaultDecorations(state.layoutStyle);
       App.spawnInitialShrimps();
       saveState();
     }
+    // 網址帶有分享的造景（#scape=…）：先預覽，再讓使用者決定要不要存
+    if (App.ScapeUI && typeof App.ScapeUI.boot === 'function') App.ScapeUI.boot();
     PhysicsEngine.syncTray(true);
     syncToggleButtons();
     setMode('observe');
@@ -1958,7 +3284,17 @@
     state.rafId = requestAnimationFrame(gameLoop);
 
     setTimeout(() => {
-      App.showToast('點「造景」可切換《深山溪谷》《青龍石山岳》《黑岩山谷》三種構圖', 4000);
+      if (!state.scapePreview) App.showToast('點「造景」可以自由擺放石頭、流木與水草，存成多個造景', 4000);
     }, 500);
+    // 第一次看到智能缸：介紹上蓋與螢幕（只提示一次；和生態提示錯開）
+    if (state.tankStyle === 'smart' && !state.smartIntroShown) setTimeout(showSmartIntro, state.ecoIntroShown ? 5200 : 11000);
+    // 第一次看到生態系統：介紹右上角的缸況（只提示一次）
+    if (!state.ecoIntroShown) {
+      setTimeout(() => {
+        state.ecoIntroShown = true;
+        App.showToast('蝦會成長、抱卵、孵出小蝦。點右上角的數據可以看水質；水質變差時，按下方的「換水」', 5200);
+        saveState();
+      }, 5200);
+    }
   });
 })();

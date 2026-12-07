@@ -177,6 +177,16 @@
       const li = document.createElement('li');
       li.className = 'music-item' + (i === store.index ? ' current' : '');
 
+      // 拖曳把手：按住拖曳調整順序；鍵盤用上下方向鍵移動
+      const grip = document.createElement('button');
+      grip.type = 'button';
+      grip.className = 'music-item-grip';
+      grip.title = '拖曳調整順序（也可用 ↑↓ 鍵）';
+      grip.setAttribute('aria-label', `調整「${itemLabel(item)}」的順序，目前第 ${i + 1} 首，按上下方向鍵移動`);
+      grip.innerHTML = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="6" cy="4" r="1.2"/><circle cx="10" cy="4" r="1.2"/><circle cx="6" cy="8" r="1.2"/><circle cx="10" cy="8" r="1.2"/><circle cx="6" cy="12" r="1.2"/><circle cx="10" cy="12" r="1.2"/></svg>';
+      grip.addEventListener('pointerdown', (evt) => startDrag(evt, i, li, grip));
+      grip.addEventListener('keydown', (evt) => onGripKey(evt, i));
+
       const playIt = document.createElement('button');
       playIt.type = 'button';
       playIt.className = 'music-item-main';
@@ -211,7 +221,7 @@
       del.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
       del.addEventListener('click', () => removeItem(i));
 
-      li.append(playIt, up, del);
+      li.append(grip, playIt, up, del);
       listEl.append(li);
     });
 
@@ -244,6 +254,11 @@
     for (let i = 0; i < lis.length; i++) {
       const item = store.items[i];
       lis[i].hidden = !!q && !(item && itemLabel(item).toLowerCase().includes(q));
+      const grip = lis[i].querySelector('.music-item-grip');
+      if (grip) {
+        grip.disabled = !!q;
+        grip.title = q ? '搜尋時無法調整順序，請先清空搜尋' : '拖曳調整順序（也可用 ↑↓ 鍵）';
+      }
     }
   }
 
@@ -533,6 +548,153 @@
     render();
   }
 
+  // 把第 from 首搬到第 to 個位置；正在播放的那首跟著移動，不會中斷
+  function reorderItem(from, to) {
+    if (from === to || from < 0 || to < 0 || from >= store.items.length || to >= store.items.length) return;
+    const [it] = store.items.splice(from, 1);
+    store.items.splice(to, 0, it);
+    if (store.index === from) store.index = to;
+    else if (from < store.index && to >= store.index) store.index--;
+    else if (from > store.index && to <= store.index) store.index++;
+    save();
+    render();
+  }
+
+  // 螢幕閱讀器用的狀態播報
+  const liveEl = document.createElement('span');
+  liveEl.setAttribute('aria-live', 'polite');
+  liveEl.style.cssText = 'position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;';
+  panel.appendChild(liveEl);
+  function announce(msg) {
+    liveEl.textContent = '';
+    setTimeout(() => { liveEl.textContent = msg; }, 30);
+  }
+
+  // 鍵盤：把手上按 ↑／↓ 移動，Home／End 移到最前／最後
+  function onGripKey(evt, i) {
+    let to = i;
+    if (evt.key === 'ArrowUp') to = i - 1;
+    else if (evt.key === 'ArrowDown') to = i + 1;
+    else if (evt.key === 'Home') to = 0;
+    else if (evt.key === 'End') to = store.items.length - 1;
+    else return;
+    evt.preventDefault();
+    to = Math.max(0, Math.min(store.items.length - 1, to));
+    if (to === i) return;
+    reorderItem(i, to);
+    const g = listEl.children[to] && listEl.children[to].querySelector('.music-item-grip');
+    if (g) g.focus();
+    announce(`已移到第 ${to + 1} 首`);
+  }
+
+  // 拖曳：用 pointer 事件，滑鼠、觸控、觸控筆都能用；只有把手能開始拖曳，點歌名照常播放
+  let drag = null;
+  const contentY = (clientY) => clientY - listEl.getBoundingClientRect().top + listEl.scrollTop;
+
+  function startDrag(evt, i, li, grip) {
+    if (evt.pointerType === 'mouse' && evt.button !== 0) return;
+    if (grip.disabled || drag) return;
+    evt.preventDefault();
+    const lis = Array.from(listEl.children);
+    const top0 = listEl.getBoundingClientRect().top - listEl.scrollTop;
+    // 記下每一列在清單內容中的位置（與捲動無關）
+    const boxes = lis.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top - top0, h: r.height };
+    });
+    const gap = parseFloat(getComputedStyle(listEl).rowGap) || 0;
+    drag = {
+      from: i, to: i, li, lis, boxes, grip,
+      step: boxes[i].h + gap,
+      startY: contentY(evt.clientY),
+      lastClientY: evt.clientY,
+      pointerId: evt.pointerId,
+      raf: 0,
+    };
+    try { grip.setPointerCapture(evt.pointerId); } catch (e) { /* 部分瀏覽器不支援時照樣可拖 */ }
+    li.classList.add('dragging');
+    listEl.classList.add('is-sorting');
+    grip.addEventListener('pointermove', onDragMove);
+    grip.addEventListener('pointerup', onDragEnd);
+    grip.addEventListener('pointercancel', onDragCancel);
+    window.addEventListener('keydown', onDragKey, true);
+    drag.raf = requestAnimationFrame(autoScroll);
+  }
+
+  function layoutDrag() {
+    const d = drag;
+    const dy = contentY(d.lastClientY) - d.startY;
+    d.li.style.transform = `translateY(${dy}px)`;
+    // 被拖的那一列中心點，決定要插入哪個位置
+    const center = d.boxes[d.from].top + d.boxes[d.from].h / 2 + dy;
+    let to = d.from;
+    for (let j = d.from + 1; j < d.boxes.length; j++) {
+      if (center > d.boxes[j].top + d.boxes[j].h / 2) to = j;
+    }
+    for (let j = d.from - 1; j >= 0; j--) {
+      if (center < d.boxes[j].top + d.boxes[j].h / 2) to = j;
+    }
+    d.to = to;
+    // 其他列讓出位置
+    d.lis.forEach((el, k) => {
+      if (k === d.from) return;
+      let shift = 0;
+      if (d.from < to && k > d.from && k <= to) shift = -d.step;
+      else if (to < d.from && k >= to && k < d.from) shift = d.step;
+      el.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  }
+
+  function onDragMove(evt) {
+    if (!drag || evt.pointerId !== drag.pointerId) return;
+    drag.lastClientY = evt.clientY;
+    layoutDrag();
+  }
+
+  // 拖到清單上下緣時自動捲動
+  function autoScroll() {
+    if (!drag) return;
+    const r = listEl.getBoundingClientRect();
+    const edge = 36;
+    let v = 0;
+    if (drag.lastClientY < r.top + edge) v = -Math.ceil((r.top + edge - drag.lastClientY) / 4);
+    else if (drag.lastClientY > r.bottom - edge) v = Math.ceil((drag.lastClientY - (r.bottom - edge)) / 4);
+    if (v) {
+      const before = listEl.scrollTop;
+      listEl.scrollTop = before + Math.max(-14, Math.min(14, v));
+      if (listEl.scrollTop !== before) layoutDrag();
+    }
+    drag.raf = requestAnimationFrame(autoScroll);
+  }
+
+  function endDrag(commit) {
+    const d = drag;
+    if (!d) return;
+    drag = null;
+    cancelAnimationFrame(d.raf);
+    d.grip.removeEventListener('pointermove', onDragMove);
+    d.grip.removeEventListener('pointerup', onDragEnd);
+    d.grip.removeEventListener('pointercancel', onDragCancel);
+    window.removeEventListener('keydown', onDragKey, true);
+    try { d.grip.releasePointerCapture(d.pointerId); } catch (e) { /* 已釋放 */ }
+    listEl.classList.remove('is-sorting');
+    d.lis.forEach((el) => { el.style.transform = ''; });
+    d.li.classList.remove('dragging');
+    if (commit && d.to !== d.from) {
+      reorderItem(d.from, d.to);
+      announce(`已移到第 ${d.to + 1} 首`);
+    }
+  }
+  function onDragEnd(evt) { if (drag && evt.pointerId === drag.pointerId) endDrag(true); }
+  function onDragCancel(evt) { if (drag && evt.pointerId === drag.pointerId) endDrag(false); }
+  // 拖曳中按 Esc：放棄這次拖曳（不離開音樂盒畫面）
+  function onDragKey(evt) {
+    if (evt.key !== 'Escape' || !drag) return;
+    evt.preventDefault();
+    evt.stopPropagation();
+    endDrag(false);
+  }
+
   function moveItem(i, dir) {
     const j = i + dir;
     if (j < 0 || j >= store.items.length) return;
@@ -764,6 +926,7 @@
     isOpen = true;
     panel.classList.add('visible');
     orbBtn.classList.add('active');
+    orbBtn.setAttribute('aria-expanded', 'true');
     render();
   }
 
@@ -771,6 +934,7 @@
     isOpen = false;
     panel.classList.remove('visible');
     orbBtn.classList.remove('active');
+    orbBtn.setAttribute('aria-expanded', 'false');
     if (document.activeElement === urlInput) urlInput.blur();
   }
 

@@ -4,16 +4,30 @@
   <meta charset="UTF-8" />
   <!-- 宣告頁面自己處理淺／深色：瀏覽器的「網頁強制深色」（例如 Brave 夜間模式）就不會再把音樂盒的淺色版也染暗 -->
   <meta name="color-scheme" content="light dark" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <!-- 不鎖縮放：低視力使用者可以雙指放大文字；水缸畫布本身用 touch-action: none 接手雙指縮放與旋轉 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#091513" />
   <title>侘寂水草裸缸 Nature Aquascape v3.0 — ADA 微距攝影賞蝦缸</title>
+  <meta name="description" content="在瀏覽器裡照顧一缸 3D 水草蝦缸：投餵、換水、修剪水草，看觀賞蝦成長、抱卵、孵出小蝦；也能自由造景，用網址分享給朋友。" />
+  <!-- 分享預覽（Open Graph）。og:image 用相對路徑時，部分社群平台抓不到圖：
+       部署後可改成完整網址，例如 https://你的帳號.github.io/倉庫名稱/assets/icon-512.png -->
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="zh_TW" />
+  <meta property="og:site_name" content="侘寂水草裸缸 Nature Aquascape" />
+  <meta property="og:title" content="侘寂水草裸缸 Nature Aquascape — ADA 微距攝影賞蝦缸" />
+  <meta property="og:description" content="在瀏覽器裡照顧一缸 3D 水草蝦缸：投餵、換水、修剪水草，看觀賞蝦成長、抱卵、孵出小蝦；也能自由造景，用網址分享給朋友。" />
+  <meta property="og:image" content="./assets/icon-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:image:alt" content="深綠底的水缸圖示，缸裡有一隻紅白觀賞蝦和水草" />
+  <meta name="twitter:card" content="summary" />
   <!-- 侘寂黑金森綠極簡徽章 Favicon：內嵌 SVG Data URI 確保本機 file:// 雙擊開啟亦能即時顯示分頁圖示，並附多尺寸 .ico / Apple Touch Icon -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='b' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23102622'/%3E%3Cstop offset='100%25' stop-color='%23060d0c'/%3E%3C/linearGradient%3E%3ClinearGradient id='r' x1='.1' y1='.1' x2='.9' y2='.9'%3E%3Cstop offset='0%25' stop-color='%239cf5d5'/%3E%3Cstop offset='100%25' stop-color='%23d8b46e'/%3E%3C/linearGradient%3E%3ClinearGradient id='g' x1='.15' y1='.15' x2='.85' y2='.85'%3E%3Cstop offset='0%25' stop-color='%23fcf2d9'/%3E%3Cstop offset='55%25' stop-color='%23e2bc74'/%3E%3Cstop offset='100%25' stop-color='%23a87d38'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='url(%23b)' stroke='%23d2ac65' stroke-width='2'/%3E%3Cpath d='M13 18.5C23 16.5 39 20.5 51 18.5' fill='none' stroke='%2382f0c9' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M11.5 14V48c0 2.5 2 4.5 4.5 4.5h32c2.5 0 4.5-2 4.5-4.5V14' fill='none' stroke='url(%23r)' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M39.5 26.5C43 23 46.5 22 49.5 22.5' fill='none' stroke='%23f5e1b5' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath d='M43.5 26.5L38.5 27c-5.5-2-12-.2-15.5 4.5-2.8 3.7-2.8 9-.2 13L19.8 48c2.7 1 6 0 7.7-2.2l3.3 1c.2-2.8-1.2-5.3-2.8-6.6-1-2.7.2-5.6 3.2-7.4 4.6.4 8.6-1.8 12.3-6.3z' fill='url(%23g)'/%3E%3Cpath d='M35.5 26.3c-3.7-.3-7.3 1.1-9.7 3.7l2.4 2.8c2.6.4 5.2 0 7.3-1.2z' fill='%23e65340'/%3E%3Ccircle cx='38.5' cy='28.4' r='1.4' fill='%23081311'/%3E%3C/svg%3E" />
   <link rel="alternate icon" type="image/x-icon" href="./assets/favicon.ico" />
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png" />
   <link rel="manifest" href="./assets/site.webmanifest" />
   <!-- ?v= 是版本號：GitHub Pages 會讓瀏覽器快取檔案約 10 分鐘，改版時更新這個號碼，瀏覽器就會抓新檔案，不會出現新 HTML 配舊 JS -->
-  <link rel="stylesheet" href="./css/ada.css?v=20261204b" />
+  <link rel="stylesheet" href="./css/ada.css?v=20261207a" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
 </head>
@@ -68,20 +82,25 @@
           </div>
         </div>
 
-        <div class="editorial-stats">
-          <div class="stat-unit">
+        <!-- 頂部數據：點一下打開缸況面板（水質、族群、換水） -->
+        <button type="button" class="editorial-stats eco-open" id="ecoOpenBtn" aria-expanded="false" aria-controls="ecoPanel" aria-label="打開缸況面板">
+          <span class="stat-unit">
             <span class="stat-k">SHRIMPS</span>
-            <strong id="shrimpCount">10</strong><small id="shrimpMax">/32</small>
-          </div>
-          <div class="stat-unit">
+            <span class="stat-v"><strong id="shrimpCount">12</strong><small id="shrimpMax">/32</small></span>
+          </span>
+          <span class="stat-unit">
             <span class="stat-k">LAYOUT</span>
-            <strong id="decorCount">6</strong><small id="decorMax">/22</small>
-          </div>
-          <div class="stat-unit">
+            <span class="stat-v"><strong id="decorCount">9</strong><small id="decorMax">/22</small></span>
+          </span>
+          <span class="stat-unit" id="waterUnit">
+            <span class="stat-k">NO₃</span>
+            <span class="stat-v"><strong id="waterNo3">6</strong><small>ppm</small></span>
+          </span>
+          <span class="stat-unit" id="vitalUnit">
             <span class="stat-k">VITALITY</span>
-            <strong id="avgHunger">85%</strong>
-          </div>
-        </div>
+            <span class="stat-v"><strong id="avgHunger">85%</strong><small class="vital-tag" id="vitalTag"></small></span>
+          </span>
+        </button>
       </header>
 
       <!-- 微距攝影取景器對焦角標（僅在微距巡遊或滾輪放大時淡淡浮現） -->
@@ -92,6 +111,53 @@
         <span class="vf-corner br"></span>
         <span class="vf-readout" id="vfReadout">AF-C · 1:1 MACRO</span>
       </div>
+
+      <!-- 缸況：水溫、硝酸鹽、水草、族群、繁殖、換水與修剪、最近發生的事 -->
+      <section class="eco-panel" id="ecoPanel" role="dialog" aria-labelledby="ecoTitle" hidden>
+        <header class="eco-head">
+          <h2 class="eco-title" id="ecoTitle">缸況</h2>
+          <span class="eco-vital" id="ecoVital">VITALITY</span>
+          <button type="button" class="card-close" id="ecoCloseBtn" aria-label="關閉缸況">&times;</button>
+        </header>
+        <dl class="eco-rows">
+          <div class="eco-row">
+            <dt>水溫</dt>
+            <dd><strong id="ecoTemp">24.0 °C</strong><span class="eco-note" id="ecoTempNote">舒適</span></dd>
+          </div>
+          <div class="eco-row">
+            <dt>硝酸鹽</dt>
+            <dd>
+              <strong id="ecoNo3">6 ppm</strong><span class="eco-note eco-level" id="ecoNo3Note">優良</span>
+              <span class="eco-meter" aria-hidden="true"><span class="eco-meter-fill" id="ecoNo3Bar"></span></span>
+            </dd>
+          </div>
+          <div class="eco-row">
+            <dt>上次換水</dt>
+            <dd id="ecoLastChange">開缸後還沒換過水</dd>
+          </div>
+          <div class="eco-row">
+            <dt>水草</dt>
+            <dd id="ecoPlants">—</dd>
+          </div>
+          <div class="eco-row">
+            <dt>族群</dt>
+            <dd id="ecoPop">—</dd>
+          </div>
+          <div class="eco-row">
+            <dt>繁殖</dt>
+            <dd id="ecoBreed">—</dd>
+          </div>
+        </dl>
+        <p class="eco-advice" id="ecoAdvice"></p>
+        <div class="eco-actions">
+          <button type="button" class="pill-btn primary-pill" id="ecoWater30Btn">換水 30%</button>
+          <button type="button" class="pill-btn" id="ecoWater50Btn">大換水 50%</button>
+          <button type="button" class="pill-btn" id="ecoTrimBtn">修剪過長水草</button>
+        </div>
+        <h3 class="eco-log-title">最近發生</h3>
+        <ol class="eco-log" id="ecoLog"></ol>
+        <p class="eco-foot">只在看著水族箱時計時；切到電視牆、分頁在背景或關掉網頁都會暫停。</p>
+      </section>
 
       <!-- 觀賞蝦極簡微距觀察卡 -->
       <aside class="shrimp-card" id="shrimpCard" role="dialog" aria-label="觀賞蝦微距資訊">
@@ -110,91 +176,240 @@
         </div>
 
         <div class="rename-row" id="renameRow">
-          <input type="text" id="renameInput" class="rename-input" maxlength="12" placeholder="輸入個體名稱…" />
+          <input type="text" id="renameInput" class="rename-input" maxlength="12" placeholder="輸入個體名稱…" aria-label="觀賞蝦名稱" />
           <button type="button" class="rename-save-btn" id="saveRenameBtn">確認</button>
         </div>
 
         <div class="shrimp-meta" id="cardMeta">狀態：於白砂河道刷食微藻</div>
         <div class="hunger-row">
-          <span>VITALITY / 飽食度</span>
+          <span>健康</span>
+          <span id="cardHealthText">100%</span>
+        </div>
+        <div class="hunger-track">
+          <div class="hunger-fill" id="cardHealthBar" style="width: 100%;"></div>
+        </div>
+        <div class="hunger-row">
+          <span>營養</span>
           <span id="cardHungerText">85%</span>
         </div>
         <div class="hunger-track">
           <div class="hunger-fill" id="cardHungerBar" style="width: 85%;"></div>
+        </div>
+        <p class="card-life" id="cardLife"></p>
+        <div class="card-actions">
+          <button type="button" class="rename-link" id="rehomeBtn">送養</button>
         </div>
       </aside>
 
       <!-- 極簡輕提示 -->
       <div class="toast" id="toast">滑鼠靜置時介面將自動隱去，滾輪可體驗 f/2.8 淺景深微距賞蝦</div>
 
-      <!-- 造景擺設浮動面板 -->
-      <div class="floating-popover" id="decorPanel" role="toolbar" aria-label="水草造景配置">
-        <button type="button" class="pill-btn active" id="presetValleyBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 13 5 6.5l3 4 3-5L14.5 13"/><path d="M2 13h12"/></svg>
-          <span>深山溪谷</span>
-        </button>
-        <button type="button" class="pill-btn" id="presetIwagumiBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13 6.2 3.5 9.5 13"/><path d="M8.5 13 11.2 6.8 14 13"/><path d="M1.5 13h13"/></svg>
-          <span>青龍山岳</span>
-        </button>
-        <button type="button" class="pill-btn" id="presetBlackrockBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 13 3.8 4.5 7 9.5 9.2 7l2.8-3 2.5 9"/><path d="M1.5 13h13"/></svg>
-          <span>黑岩山谷</span>
-        </button>
-        <span class="popover-sep"></span>
-        <button type="button" class="pill-btn" id="addSeiryuDecorBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13 6.8 4l3 4.8L11.5 7 13.5 13Z"/></svg>
-          <span>青龍石</span>
-        </button>
-        <button type="button" class="pill-btn" id="addMossDecorBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12.5c0-3.5 2.4-6 5-6s5 2.5 5 6"/><path d="M5.5 9.5 8 7l2.5 2.5"/></svg>
-          <span>莫絲</span>
-        </button>
-        <button type="button" class="pill-btn" id="addRicciaDecorBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V8.5M8 8.5 5.2 5.5M8 8.5l2.8-3"/><circle cx="8" cy="3.2" r="1.1"/></svg>
-          <span>鹿角苔</span>
-        </button>
-        <button type="button" class="pill-btn" id="addJavaFernDecorBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13.5V4.5M8 4.5 6.2 2.6M8 4.5l1.8-1.9M5 10.5c1-2 2-3.5 3-4.5 1 1 2 2.5 3 4.5"/></svg>
-          <span>鐵皇冠</span>
-        </button>
-        <button type="button" class="pill-btn" id="addPlantDecorBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13.5V3M5.2 13.5C5.2 9.5 4 6.8 3 5M10.8 13.5c0-4 1.2-6.7 2.2-8.5"/></svg>
-          <span>針葉草</span>
-        </button>
-        <button type="button" class="pill-btn" id="addRedPlantDecorBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13.5V3.2M8 6.2c-1.8-.2-3-1.2-3.2-2.5M8 6.2c1.8-.2 3-1.2 3.2-2.5M8 9.8c-1.8-.2-3-1.2-3.2-2.5M8 9.8c1.8-.2 3-1.2 3.2-2.5"/></svg>
-          <span>紅宮廷</span>
-        </button>
-        <button type="button" class="pill-btn" id="addCaveDecorBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13c.8-5 3.2-8 6-8s5.2 3 6 8"/><path d="M5.4 13c.4-2.4 1.3-3.8 2.6-3.8s2.2 1.4 2.6 3.8"/></svg>
-          <span>樹洞</span>
-        </button>
-        <button type="button" class="pill-btn" id="addWoodDecorBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13C5.5 10.5 9 7 13 3.5M8.2 8.2l4.3.6M6.5 9.8 5.2 5.8"/></svg>
-          <span>流木</span>
-        </button>
-        <button type="button" class="pill-btn" id="addShellDecorBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13c.4-2.6 2.3-4.2 5-4.2s4.6 1.6 5 4.2Z"/><path d="M8 8.8V4.5M8 6.5c-1.8 0-3-1-3-2.5 1.8 0 3 1 3 2.5Zm0 0c1.8 0 3-1 3-2.5-1.8 0-3 1-3 2.5Z"/></svg>
-          <span>小榕石</span>
-        </button>
-        <span class="popover-sep"></span>
-        <button type="button" class="pill-btn" id="flipDecorBtn" disabled>
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v11M2.5 11.5 6 5v6.5ZM13.5 11.5 10 5v6.5Z"/></svg>
-          <span>翻轉</span>
-        </button>
-        <button type="button" class="pill-btn danger-text" id="deleteDecorBtn" disabled>
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 4.5l.6 8.5h4.8l.6-8.5"/></svg>
-          <span>移除</span>
-        </button>
-        <button type="button" class="pill-btn primary-pill" id="doneDecorBtn">
-          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.3 3 3L12.8 5"/></svg>
-          <span>完成</span>
-        </button>
+      <!-- 自由造景編輯器：造景槽、構圖範本、主景與造景物件、選取物件的工具 -->
+      <div class="floating-popover decor-studio" id="decorPanel" role="region" aria-label="自由造景編輯器">
+        <div class="studio-head">
+          <div class="studio-row studio-slots">
+            <span class="studio-label" id="scapeSlotLabel">我的造景</span>
+            <select class="studio-select" id="scapeSlotSelect" aria-labelledby="scapeSlotLabel"></select>
+            <input class="studio-input" id="slotNameInput" type="text" maxlength="24" aria-label="造景名稱" hidden />
+            <button type="button" class="pill-btn" id="slotNewBtn" title="開一個空白缸的新造景">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
+              <span>新造景</span>
+            </button>
+            <button type="button" class="pill-btn" id="slotRenameBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.6 2.9 2.5 2.5-7.3 7.3-3.1.6.6-3.1Z"/></svg>
+              <span>更名</span>
+            </button>
+            <button type="button" class="pill-btn" id="slotDupBtn" title="複製目前的造景成新的造景槽">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.4"/><path d="M10.5 5.5V3.8a.8.8 0 0 0-.8-.8H3.8a.8.8 0 0 0-.8.8v5.9a.8.8 0 0 0 .8.8h1.7"/></svg>
+              <span>複製</span>
+            </button>
+            <button type="button" class="pill-btn" id="slotShareBtn" aria-expanded="false" aria-controls="scapeSharePanel">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.8.8"/><path d="M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.8-.8"/></svg>
+              <span>分享</span>
+            </button>
+            <button type="button" class="pill-btn" id="slotResetBtn" title="清掉這個造景的所有編輯，回到範本">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.8v3.4h3.4"/><path d="M3.4 7.2A5 5 0 1 1 4.7 11.8"/></svg>
+              <span>還原範本</span>
+            </button>
+            <button type="button" class="pill-btn danger-text" id="slotDeleteBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 4.5l.6 8.5h4.8l.6-8.5"/></svg>
+              <span>刪除造景</span>
+            </button>
+          </div>
+          <button type="button" class="pill-btn primary-pill" id="doneDecorBtn">
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.3 3 3L12.8 5"/></svg>
+            <span>完成</span>
+          </button>
+        </div>
+
+        <!-- 分享：產生連結（造景壓縮成網址代碼，不需要伺服器）、開啟朋友的代碼 -->
+        <div class="studio-share" id="scapeSharePanel" role="group" aria-label="分享造景" hidden>
+          <label class="studio-label" for="scapeShareLink">分享連結</label>
+          <div class="studio-share-row">
+            <input class="studio-input" id="scapeShareLink" type="text" readonly />
+            <button type="button" class="pill-btn primary-pill" id="scapeCopyBtn">複製連結</button>
+            <button type="button" class="pill-btn" id="scapeNativeShareBtn" hidden>傳送…</button>
+          </div>
+          <p class="studio-hint" id="scapeShareHint" aria-live="polite"></p>
+          <label class="studio-label" for="scapeImportInput">開啟朋友的造景</label>
+          <div class="studio-share-row">
+            <input class="studio-input" id="scapeImportInput" type="text" placeholder="貼上分享連結或代碼" autocomplete="off" spellcheck="false" />
+            <button type="button" class="pill-btn" id="scapeImportBtn">預覽</button>
+          </div>
+        </div>
+
+        <div class="studio-lib">
+          <div class="studio-tabs" role="tablist" aria-label="造景素材">
+            <button type="button" class="studio-tab" role="tab" id="studioTabLayout" aria-selected="true" aria-controls="studioPaneLayout">構圖</button>
+            <button type="button" class="studio-tab" role="tab" id="studioTabHard" aria-selected="false" aria-controls="studioPaneHard" tabindex="-1">石材・流木</button>
+            <button type="button" class="studio-tab" role="tab" id="studioTabPlants" aria-selected="false" aria-controls="studioPanePlants" tabindex="-1">水草</button>
+          </div>
+          <div class="studio-row" role="tabpanel" id="studioPaneLayout" aria-labelledby="studioTabLayout">
+            <button type="button" class="pill-btn active" id="presetValleyBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 13 5 6.5l3 4 3-5L14.5 13"/><path d="M2 13h12"/></svg>
+              <span>深山溪谷</span>
+            </button>
+            <button type="button" class="pill-btn" id="presetIwagumiBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13 6.2 3.5 9.5 13"/><path d="M8.5 13 11.2 6.8 14 13"/><path d="M1.5 13h13"/></svg>
+              <span>青龍山岳</span>
+            </button>
+            <button type="button" class="pill-btn" id="presetBlackrockBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 13 3.8 4.5 7 9.5 9.2 7l2.8-3 2.5 9"/><path d="M1.5 13h13"/></svg>
+              <span>黑岩山谷</span>
+            </button>
+            <button type="button" class="pill-btn" id="presetBlankBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9.5" rx="1.2"/><path d="M2 10.5h12"/></svg>
+              <span>空白缸</span>
+            </button>
+          </div>
+          <div class="studio-row" role="tabpanel" id="studioPaneHard" aria-labelledby="studioTabHard" hidden>
+            <button type="button" class="pill-btn" id="addStoneBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12.8c.4-3.2 2.2-6.6 5-7.6 2.7.6 5 3.6 6 7.6Z"/></svg>
+              <span>主景石</span>
+            </button>
+            <button type="button" class="pill-btn" id="addBlackRockBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13 4.6 3.8h5L13 13Z"/><path d="M4.1 7.6h6.3M3.6 10.4h8.1"/></svg>
+              <span>層理黑岩</span>
+            </button>
+            <button type="button" class="pill-btn" id="addHeroWoodBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13.5c1.5-3 2.5-5.5 3-9.5M6 8c2 .2 4-1 6-3.5M5.3 10.5l4.2 1"/></svg>
+              <span>主景流木</span>
+            </button>
+            <span class="popover-sep"></span>
+            <button type="button" class="pill-btn" id="addSeiryuDecorBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13 6.8 4l3 4.8L11.5 7 13.5 13Z"/></svg>
+              <span>青龍石</span>
+            </button>
+            <button type="button" class="pill-btn" id="addShellDecorBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13c.4-2.6 2.3-4.2 5-4.2s4.6 1.6 5 4.2Z"/><path d="M8 8.8V4.5M8 6.5c-1.8 0-3-1-3-2.5 1.8 0 3 1 3 2.5Zm0 0c1.8 0 3-1 3-2.5-1.8 0-3 1-3 2.5Z"/></svg>
+              <span>小榕石</span>
+            </button>
+            <button type="button" class="pill-btn" id="addWoodDecorBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13C5.5 10.5 9 7 13 3.5M8.2 8.2l4.3.6M6.5 9.8 5.2 5.8"/></svg>
+              <span>流木</span>
+            </button>
+            <button type="button" class="pill-btn" id="addCaveDecorBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13c.8-5 3.2-8 6-8s5.2 3 6 8"/><path d="M5.4 13c.4-2.4 1.3-3.8 2.6-3.8s2.2 1.4 2.6 3.8"/></svg>
+              <span>樹洞</span>
+            </button>
+          </div>
+          <div class="studio-row" role="tabpanel" id="studioPanePlants" aria-labelledby="studioTabPlants" hidden>
+            <button type="button" class="pill-btn" id="addStemBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 13.5V3M10 13.5V5M6 5.5 4 4.5M6 8.5l-2-1M10 7.5l2-1M10 10.5l2-1"/></svg>
+              <span>有莖草叢</span>
+            </button>
+            <button type="button" class="pill-btn" id="addGrassBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 13.5c0-3-.6-5.5-1.5-7M8 13.5V4M12 13.5c0-3 .6-5.5 1.5-7M6 13.5c0-2.4-.3-4-.9-5.5M10 13.5c0-2.4.3-4 .9-5.5"/></svg>
+              <span>細葉草叢</span>
+            </button>
+            <span class="popover-sep"></span>
+            <button type="button" class="pill-btn" id="addMossDecorBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12.5c0-3.5 2.4-6 5-6s5 2.5 5 6"/><path d="M5.5 9.5 8 7l2.5 2.5"/></svg>
+              <span>莫絲</span>
+            </button>
+            <button type="button" class="pill-btn" id="addRicciaDecorBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V8.5M8 8.5 5.2 5.5M8 8.5l2.8-3"/><circle cx="8" cy="3.2" r="1.1"/></svg>
+              <span>鹿角苔</span>
+            </button>
+            <button type="button" class="pill-btn" id="addJavaFernDecorBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13.5V4.5M8 4.5 6.2 2.6M8 4.5l1.8-1.9M5 10.5c1-2 2-3.5 3-4.5 1 1 2 2.5 3 4.5"/></svg>
+              <span>鐵皇冠</span>
+            </button>
+            <button type="button" class="pill-btn" id="addPlantDecorBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13.5V3M5.2 13.5C5.2 9.5 4 6.8 3 5M10.8 13.5c0-4 1.2-6.7 2.2-8.5"/></svg>
+              <span>針葉草</span>
+            </button>
+            <button type="button" class="pill-btn" id="addRedPlantDecorBtn">
+              <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13.5V3.2M8 6.2c-1.8-.2-3-1.2-3.2-2.5M8 6.2c1.8-.2 3-1.2 3.2-2.5M8 9.8c-1.8-.2-3-1.2-3.2-2.5M8 9.8c1.8-.2 3-1.2 3.2-2.5"/></svg>
+              <span>紅宮廷</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 選取物件的工具：旋轉、縮放、高度（種植／修剪）、複製、翻轉、移除 -->
+        <div class="studio-row studio-inspector" role="group" aria-label="選取物件的工具">
+          <button type="button" class="pill-btn" id="selPrevBtn" aria-label="選取上一個物件" title="選取上一個物件（[）">
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 3.5-4.5 4.5 4.5 4.5"/></svg>
+          </button>
+          <span class="studio-sel" id="decorSelName" aria-live="polite"></span>
+          <button type="button" class="pill-btn" id="selNextBtn" aria-label="選取下一個物件" title="選取下一個物件（]）">
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg>
+          </button>
+          <span class="popover-sep"></span>
+          <button type="button" class="pill-btn" id="rotLeftBtn" disabled title="逆時針旋轉 15°（R／Shift＋滾輪）">
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.8v3.4h3.4"/><path d="M3.4 7.2A5 5 0 1 1 4.7 11.8"/></svg>
+            <span>左轉</span>
+          </button>
+          <button type="button" class="pill-btn" id="rotRightBtn" disabled title="順時針旋轉 15°（Shift＋R）">
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3.8v3.4H9.6"/><path d="M12.6 7.2A5 5 0 1 0 11.3 11.8"/></svg>
+            <span>右轉</span>
+          </button>
+          <button type="button" class="pill-btn" id="scaleDownBtn" disabled title="縮小（－／滾輪）">
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="M5 7h4M10.2 10.2l3 3"/></svg>
+            <span>縮小</span>
+          </button>
+          <button type="button" class="pill-btn" id="scaleUpBtn" disabled title="放大（＋／滾輪）">
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="M5 7h4M7 5v4M10.2 10.2l3 3"/></svg>
+            <span>放大</span>
+          </button>
+          <button type="button" class="pill-btn" id="heightDownBtn" disabled title="修剪水草（Alt＋滾輪）">
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="11.5" r="1.8"/><circle cx="11.5" cy="11.5" r="1.8"/><path d="M5.8 10.2 11 3M10.2 10.2 5 3"/></svg>
+            <span>修剪</span>
+          </button>
+          <button type="button" class="pill-btn" id="heightUpBtn" disabled title="讓水草長高（Alt＋滾輪）">
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12.5V3.5M4.8 6.5 8 3.3l3.2 3.2M3.5 13.5h9"/></svg>
+            <span>長高</span>
+          </button>
+          <button type="button" class="pill-btn" id="varietyBtn" disabled title="有莖草換顏色、細葉草換種類、主景石換成火山石">
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5h8.5L9.5 3.5M13 10.5H4.5l2 2"/></svg>
+            <span>換品種</span>
+          </button>
+          <button type="button" class="pill-btn" id="dupDecorBtn" disabled title="複製選取的物件（Ctrl＋D）">
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.4"/><path d="M10.5 5.5V3.8a.8.8 0 0 0-.8-.8H3.8a.8.8 0 0 0-.8.8v5.9a.8.8 0 0 0 .8.8h1.7"/></svg>
+            <span>複製</span>
+          </button>
+          <button type="button" class="pill-btn" id="flipDecorBtn" disabled>
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v11M2.5 11.5 6 5v6.5ZM13.5 11.5 10 5v6.5Z"/></svg>
+            <span>翻轉</span>
+          </button>
+          <button type="button" class="pill-btn danger-text" id="deleteDecorBtn" disabled>
+            <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5h9M6 4.5V3h4v1.5M5 4.5l.6 8.5h4.8l.6-8.5"/></svg>
+            <span>移除</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 預覽朋友分享的造景：先看，再決定要不要存 -->
+      <div class="scape-preview-bar" id="scapePreviewBar" role="region" aria-label="分享造景預覽" hidden>
+        <p class="spb-text">正在預覽分享的造景<strong id="scapePreviewName"></strong></p>
+        <div class="spb-actions">
+          <button type="button" class="pill-btn primary-pill" id="scapeKeepBtn">存到我的造景槽</button>
+          <button type="button" class="pill-btn" id="scapeDiscardBtn">不用了</button>
+        </div>
       </div>
 
       <!-- 放入觀賞蝦面板 -->
-      <div class="floating-popover" id="shrimpPickerPanel" role="toolbar" aria-label="放入觀賞蝦">
+      <div class="floating-popover" id="shrimpPickerPanel" role="group" aria-label="放入觀賞蝦">
         <button type="button" class="pill-btn species-pick-btn" data-species="greenJade"><span class="species-dot" style="background:#1c7d2c;border:1.5px solid #9ab82a;"></span>綠翡翠米蝦</button>
         <button type="button" class="pill-btn species-pick-btn" data-species="crystal"><span class="species-dot" style="background:#f7f9fb;border:1.5px solid #d62828;"></span>紅白水晶蝦</button>
         <button type="button" class="pill-btn species-pick-btn" data-species="cherry"><span class="species-dot" style="background:#e5382e;"></span>極火玫瑰蝦</button>
@@ -220,7 +435,7 @@
       </div>
 
       <!-- 攝影機視角面板（數字鍵 1–9 對應各視角，V 循環切換） -->
-      <div class="floating-popover" id="viewPanel" role="toolbar" aria-label="攝影機視角切換">
+      <div class="floating-popover" id="viewPanel" role="group" aria-label="攝影機視角切換">
         <button type="button" class="pill-btn view-pick-btn active" data-view="front" title="正面標準 (1)">正面</button>
         <button type="button" class="pill-btn view-pick-btn" data-view="overhead" title="40° 俯瞰 (2)">俯瞰</button>
         <button type="button" class="pill-btn view-pick-btn" data-view="topdown" title="水鏡鳥瞰 (3)">鳥瞰</button>
@@ -244,8 +459,19 @@
         </button>
       </div>
 
+      <!-- 換水面板（底部「換水」打開）：目前硝酸鹽、上次換水時間，換 30%／50% -->
+      <div class="floating-popover water-panel" id="waterPanel" role="group" aria-label="換水">
+        <span class="wp-stat"><span class="wp-k">NO₃</span><b id="waterPanelNo3">0</b><span class="wp-unit">ppm</span><span class="wp-tier" id="waterPanelTier" data-level="0">優良</span></span>
+        <span class="wp-last" id="waterPanelLast">開缸後還沒換過水</span>
+        <span class="popover-sep wp-break"></span>
+        <button type="button" class="pill-btn" id="waterPanel30Btn">換水 30%</button>
+        <button type="button" class="pill-btn" id="waterPanel50Btn">大換水 50%</button>
+        <span class="popover-sep"></span>
+        <button type="button" class="pill-btn" id="waterPanelEcoBtn">缸況詳情</button>
+      </div>
+
       <!-- 檯面與環境設定面板 -->
-      <div class="floating-popover" id="settingsPanel" role="toolbar" aria-label="攝影與環境設定">
+      <div class="floating-popover" id="settingsPanel" role="group" aria-label="攝影與環境設定">
         <button type="button" class="pill-btn active" id="lightBtn" data-light-icon="solar">
           <svg class="btn-ico ico-light-solar" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>
           <svg class="btn-ico ico-light-golden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 10.5a3.8 3.8 0 1 1 7.6 0"/><path d="M2 10.5h12M4.5 13h7M8 3v1.6M3.5 5.6l1.1 1.1M12.5 5.6l-1.1 1.1"/></svg>
@@ -255,6 +481,14 @@
         <button type="button" class="pill-btn active" id="surfaceBtn">
           <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9.5 8 6.2l6 3.3L8 12.8Z"/><path d="M3.5 6.8V4.2h9v2.6"/></svg>
           <span class="btn-label">檯面：胡桃木</span>
+        </button>
+        <button type="button" class="pill-btn active" id="tankStyleBtn">
+          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 4.2h11.6v2H2.2Z"/><path d="M3 6.2v6h10v-6"/><path d="M2.4 12.2h11.2v1.6H2.4Z"/><path d="M6.2 5.2h3.6"/></svg>
+          <span class="btn-label">缸型：智能缸</span>
+        </button>
+        <button type="button" class="pill-btn" id="lidBtn" aria-pressed="false">
+          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12.5h10"/><path d="M3 12.5V9h10v3.5"/><path d="M3 9 7.2 3.4"/><path d="M8.2 9h4.8"/></svg>
+          <span class="btn-label">上蓋：闔上</span>
         </button>
         <button type="button" class="pill-btn active" id="flowBtn">
           <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6c2-1.4 4-1.4 6 0s4 1.4 6 0"/><path d="M2 10.2c2-1.4 4-1.4 6 0s4 1.4 6 0"/></svg>
@@ -395,76 +629,101 @@
         <button type="button" class="music-mini-stop" id="musicMiniStopBtn" title="停止播放並收起">停止</button>
       </div>
 
-      <!-- 底部極簡侘寂黑金／森綠毛玻璃浮動圓鈕群（滑鼠靜置自動淡出，靠近浮現） -->
-      <nav class="orb-dock auto-fade-ui" id="orbDock" aria-label="裸缸互動圓鈕列">
-        <!-- 1. 投餵：中空玻璃餵食皿＋緩沉飼料珠與擴散氣味弧 -->
-        <button type="button" class="glass-orb" id="modeFeedBtn" aria-label="投餵" data-tip="投餵">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path class="ico-sub" d="M4.2 15.5v1.6c0 1.8 3.5 3.1 7.8 3.1s7.8-1.3 7.8-3.1v-1.6"/>
-            <ellipse cx="12" cy="15.5" rx="7.8" ry="2.6"/>
-            <circle class="ico-gold" cx="12" cy="6.2" r="1.35"/>
-            <circle class="ico-gold" cx="9.2" cy="10.6" r="1.2"/>
-            <circle class="ico-gold" cx="14.6" cy="11.2" r="1.2"/>
-          </svg>
-        </button>
+      <!-- 底部操作列：左邊「照顧」（圖示＋文字）、右邊「觀看」（只有圖示，滑鼠移上去顯示名稱）
+           手機（720px 以下）只留照顧 4 顆＋「更多」，觀看類收進「更多」打開的小面板 -->
+      <nav class="orb-dock auto-fade-ui" id="orbDock" aria-label="水族箱操作">
+        <div class="dock-group dock-care" role="group" aria-label="照顧">
+          <span class="dock-group-label" aria-hidden="true">照顧</span>
+          <div class="dock-row">
+            <button type="button" class="glass-orb has-cap" id="modeFeedBtn" aria-label="投餵">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path class="ico-sub" d="M4.2 15.5v1.6c0 1.8 3.5 3.1 7.8 3.1s7.8-1.3 7.8-3.1v-1.6"/>
+                <ellipse cx="12" cy="15.5" rx="7.8" ry="2.6"/>
+                <circle class="ico-gold" cx="12" cy="6.2" r="1.35"/>
+                <circle class="ico-gold" cx="9.2" cy="10.6" r="1.2"/>
+                <circle class="ico-gold" cx="14.6" cy="11.2" r="1.2"/>
+              </svg>
+              <span class="dock-cap" aria-hidden="true">投餵</span>
+            </button>
+            <button type="button" class="glass-orb has-cap" id="waterBtn" aria-label="換水" aria-expanded="false" aria-controls="waterPanel">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3.4c-2.7 3.4-4.3 5.7-4.3 7.8a4.3 4.3 0 0 0 8.6 0c0-2.1-1.6-4.4-4.3-7.8Z"/>
+                <path class="ico-sub" d="M9.9 11.6a2.2 2.2 0 0 0 2.1 2.2"/>
+                <path class="ico-gold" d="M3.6 19.4c1.4-1 2.8-1 4.2 0s2.8 1 4.2 0 2.8-1 4.2 0 2.8 1 4.2 0" style="fill: none"/>
+              </svg>
+              <span class="dock-badge" id="waterBadge" aria-hidden="true" hidden></span>
+              <span class="dock-cap" aria-hidden="true">換水</span>
+            </button>
+            <button type="button" class="glass-orb has-cap" id="addShrimpBtn" aria-label="放入蝦" aria-expanded="false" aria-controls="shrimpPickerPanel">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path class="ico-sub" d="M14.5 9.2c2-1.8 4-2.3 5.8-1.9"/>
+                <path d="M16.2 9.8c-2.6-.9-5.8-.2-8 2-2.1 2.1-2.5 5-.8 7.4L5.6 21c1.8.4 3.4-.2 4.3-1.5l1.8.5c0-1.6-.7-2.9-1.7-3.6-.5-1.6.3-3.3 2.1-4.2 2.2.2 3.2-1 4.1-2.4Z"/>
+                <path class="ico-gold" d="M17.8 3.6v4M15.8 5.6h4" fill="none"/>
+              </svg>
+              <span class="dock-cap" aria-hidden="true">放入蝦</span>
+            </button>
+            <button type="button" class="glass-orb has-cap" id="modeDecorBtn" aria-label="造景" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3.5 19.2 8.6 6.8l4.4 12.4"/>
+                <path class="ico-sub" d="M11.2 19.2 14.4 11l3.6 8.2"/>
+                <path class="ico-gold" d="M15.2 9.4c1.2-2.2 3-3.4 5.2-3.6-.2 2.2-1.4 3.9-3.6 4.6" fill="none"/>
+                <path d="M2.8 19.2h18.4"/>
+              </svg>
+              <span class="dock-cap" aria-hidden="true">造景</span>
+            </button>
+          </div>
+        </div>
 
-        <!-- 2. 輕觸水面：水滴落點＋雙層透視水鏡漣漪 -->
-        <button type="button" class="glass-orb" id="modeTapBtn" aria-label="輕觸水面" data-tip="輕觸水面">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path class="ico-gold" d="M12 3.8c-1.5 2.2-2.3 3.5-2.3 4.7a2.3 2.3 0 0 0 4.6 0c0-1.2-.8-2.5-2.3-4.7Z" fill="none"/>
-            <ellipse cx="12" cy="15.2" rx="5.2" ry="2.1"/>
-            <path class="ico-sub" d="M3.2 15.4c0 2.3 3.9 4.2 8.8 4.2s8.8-1.9 8.8-4.2"/>
-          </svg>
-        </button>
+        <span class="dock-divider" aria-hidden="true"></span>
 
-        <!-- 3. 造景：三尊青龍石山岳＋侘寂流木嫩芽 -->
-        <button type="button" class="glass-orb" id="modeDecorBtn" aria-label="造景" data-tip="造景">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3.5 19.2 8.6 6.8l4.4 12.4"/>
-            <path class="ico-sub" d="M11.2 19.2 14.4 11l3.6 8.2"/>
-            <path class="ico-gold" d="M15.2 9.4c1.2-2.2 3-3.4 5.2-3.6-.2 2.2-1.4 3.9-3.6 4.6" fill="none"/>
-            <path d="M2.8 19.2h18.4"/>
-          </svg>
-        </button>
+        <div class="dock-group dock-view" id="dockViewGroup" role="group" aria-label="觀看">
+          <span class="dock-group-label" aria-hidden="true">觀看</span>
+          <div class="dock-row">
+            <button type="button" class="glass-orb has-cap" id="viewBtn" aria-label="視角" data-tip="視角" aria-expanded="false" aria-controls="viewPanel">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path class="ico-sub" d="M4 8.2V5.5A1.5 1.5 0 0 1 5.5 4h2.7M15.8 4h2.7A1.5 1.5 0 0 1 20 5.5v2.7M20 15.8v2.7a1.5 1.5 0 0 1-1.5 1.5h-2.7M8.2 20H5.5A1.5 1.5 0 0 1 4 18.5v-2.7"/>
+                <circle cx="12" cy="12" r="4.2"/>
+                <circle class="ico-gold" cx="12" cy="12" r="1.2"/>
+              </svg>
+              <span class="dock-cap" aria-hidden="true">視角</span>
+            </button>
+            <button type="button" class="glass-orb has-cap" id="modeTapBtn" aria-label="輕觸水面" data-tip="輕觸水面" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path class="ico-gold" d="M12 3.8c-1.5 2.2-2.3 3.5-2.3 4.7a2.3 2.3 0 0 0 4.6 0c0-1.2-.8-2.5-2.3-4.7Z" fill="none"/>
+                <ellipse cx="12" cy="15.2" rx="5.2" ry="2.1"/>
+                <path class="ico-sub" d="M3.2 15.4c0 2.3 3.9 4.2 8.8 4.2s8.8-1.9 8.8-4.2"/>
+              </svg>
+              <span class="dock-cap" aria-hidden="true">輕觸水面</span>
+            </button>
+            <button type="button" class="glass-orb has-cap" id="musicBtn" aria-label="音樂" data-tip="音樂" aria-expanded="false" aria-controls="musicPanel">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9.5 16.8V6.2l9-1.8v10.4"/>
+                <circle cx="7.2" cy="16.8" r="2.3"/>
+                <circle class="ico-gold" cx="16.2" cy="14.8" r="2.3" fill="none"/>
+                <path class="ico-sub" d="M4.2 20.6c2.6-1 5.2-1 7.8 0s5.2 1 7.8 0"/>
+              </svg>
+              <span class="dock-cap" aria-hidden="true">音樂</span>
+            </button>
+            <button type="button" class="glass-orb has-cap" id="settingsToggleBtn" aria-label="設定" data-tip="設定" aria-expanded="false" aria-controls="settingsPanel">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path class="ico-sub" d="M4 7h3.2M10.8 7H20M4 12h9.2M16.8 12H20M4 17h4.2M11.8 17H20"/>
+                <circle cx="9" cy="7" r="1.8"/>
+                <circle class="ico-gold" cx="15" cy="12" r="1.8" fill="none"/>
+                <circle cx="10" cy="17" r="1.8"/>
+              </svg>
+              <span class="dock-cap" aria-hidden="true">設定</span>
+            </button>
+          </div>
+        </div>
 
-        <!-- 4. 放入蝦：俐落彎弓米蝦剪影＋右上流金入缸星號 -->
-        <button type="button" class="glass-orb" id="addShrimpBtn" aria-label="放入蝦" data-tip="放入蝦">
+        <!-- 手機才顯示：打開「觀看」小面板 -->
+        <button type="button" class="glass-orb has-cap" id="dockMoreBtn" aria-label="更多" aria-expanded="false" aria-controls="dockViewGroup">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path class="ico-sub" d="M14.5 9.2c2-1.8 4-2.3 5.8-1.9"/>
-            <path d="M16.2 9.8c-2.6-.9-5.8-.2-8 2-2.1 2.1-2.5 5-.8 7.4L5.6 21c1.8.4 3.4-.2 4.3-1.5l1.8.5c0-1.6-.7-2.9-1.7-3.6-.5-1.6.3-3.3 2.1-4.2 2.2.2 3.2-1 4.1-2.4Z"/>
-            <path class="ico-gold" d="M17.8 3.6v4M15.8 5.6h4" fill="none"/>
+            <circle cx="6" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+            <circle class="ico-gold" cx="18" cy="12" r="1.5" stroke="none"/>
           </svg>
-        </button>
-
-        <span class="orb-dot-sep" aria-hidden="true"></span>
-
-        <!-- 5. 視角：90mm 單眼微距取景框＋光圈核心 -->
-        <button type="button" class="glass-orb" id="viewBtn" aria-label="視角" data-tip="視角">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path class="ico-sub" d="M4 8.2V5.5A1.5 1.5 0 0 1 5.5 4h2.7M15.8 4h2.7A1.5 1.5 0 0 1 20 5.5v2.7M20 15.8v2.7a1.5 1.5 0 0 1-1.5 1.5h-2.7M8.2 20H5.5A1.5 1.5 0 0 1 4 18.5v-2.7"/>
-            <circle cx="12" cy="12" r="4.2"/>
-            <circle class="ico-gold" cx="12" cy="12" r="1.2"/>
-          </svg>
-        </button>
-
-        <!-- 6. 音樂：水鏡雙八分音符＋共鳴波紋 -->
-        <button type="button" class="glass-orb" id="musicBtn" aria-label="音樂" data-tip="音樂">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9.5 16.8V6.2l9-1.8v10.4"/>
-            <circle cx="7.2" cy="16.8" r="2.3"/>
-            <circle class="ico-gold" cx="16.2" cy="14.8" r="2.3" fill="none"/>
-            <path class="ico-sub" d="M4.2 20.6c2.6-1 5.2-1 7.8 0s5.2 1 7.8 0"/>
-          </svg>
-        </button>
-
-        <!-- 7. 設定：侘寂三軸精密調校撥桿 -->
-        <button type="button" class="glass-orb" id="settingsToggleBtn" aria-label="設定" data-tip="設定">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path class="ico-sub" d="M4 7h3.2M10.8 7H20M4 12h9.2M16.8 12H20M4 17h4.2M11.8 17H20"/>
-            <circle cx="9" cy="7" r="1.8"/>
-            <circle class="ico-gold" cx="15" cy="12" r="1.8" fill="none"/>
-            <circle cx="10" cy="17" r="1.8"/>
-          </svg>
+          <span class="dock-cap" aria-hidden="true">更多</span>
         </button>
       </nav>
 
@@ -472,7 +731,7 @@
       <div class="modal-backdrop" id="resetModal">
         <div class="modal-box">
           <div class="modal-title" id="resetModalTitle">重新翻缸為《深山溪谷》初始構圖？</div>
-          <div class="modal-desc" id="resetModalDesc">將清除目前構圖的自訂擺設，恢復初始大師造景配置，並重新放入 10 隻觀賞蝦。</div>
+          <div class="modal-desc" id="resetModalDesc">將恢復「兩側高聳破水流木 + 紅綠宮廷後景林 + 矮珍珠草坡 + 中央蜿蜒白砂溪谷」凹型造景與初始觀賞蝦。</div>
           <div class="modal-actions">
             <button type="button" class="modal-btn" id="cancelResetBtn">取消</button>
             <button type="button" class="modal-btn danger" id="confirmResetBtn">確認翻缸</button>
@@ -482,14 +741,18 @@
     </div>
   </main>
 
-  <script src="./js/config.js?v=20261204b"></script>
-  <script src="./js/audio.js?v=20261204b"></script>
-  <script src="./js/physics.js?v=20261204b"></script>
-  <script src="./js/shaders.js?v=20261204b"></script>
-  <script src="./js/blackrock.js?v=20261204b"></script>
-  <script src="./js/ada3d.js?v=20261204b"></script>
-  <script src="./js/shrimp.js?v=20261204b"></script>
-  <script src="./js/main.js?v=20261204b"></script>
-  <script src="./js/music.js?v=20261204b"></script>
+  <script src="./js/config.js?v=20261207a"></script>
+  <script src="./js/audio.js?v=20261207a"></script>
+  <script src="./js/physics.js?v=20261207a"></script>
+  <script src="./js/shaders.js?v=20261207a"></script>
+  <script src="./js/blackrock.js?v=20261207a"></script>
+  <script src="./js/ada3d.js?v=20261207a"></script>
+  <script src="./js/tennis3d.js?v=20261207a"></script>
+  <script src="./js/smarttank.js?v=20261207a"></script>
+  <script src="./js/shrimp.js?v=20261207a"></script>
+  <script src="./js/eco.js?v=20261207a"></script>
+  <script src="./js/main.js?v=20261207a"></script>
+  <script src="./js/scape.js?v=20261207a"></script>
+  <script src="./js/music.js?v=20261207a"></script>
 </body>
 </html>
