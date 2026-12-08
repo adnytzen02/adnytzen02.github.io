@@ -118,6 +118,7 @@
   const cardHealthBar = document.getElementById('cardHealthBar');
   const cardLife = document.getElementById('cardLife');
   const rehomeBtn = document.getElementById('rehomeBtn');
+  const followBtn = document.getElementById('followBtn');
   const waterNo3El = document.getElementById('waterNo3');
   const vitalTagEl = document.getElementById('vitalTag');
   const vitalUnitEl = document.getElementById('vitalUnit');
@@ -1024,6 +1025,7 @@
         }
         if (hudCache.cardDot !== sp.dotColor) { hudCache.cardDot = sp.dotColor; cardDot.style.background = sp.dotColor; }
         setTextIfChanged(cardTitle, 'cardTitle', target.getDisplayName());
+        syncFollowBtn(); // 跟拍狀態可能因結束巡遊、蝦送養而改變
         setTextIfChanged(cardSpeciesSub, 'cardSpeciesSub', sp.tag);
         const growTag = target.growth < 1 ? `（成長 ${Math.floor(target.growth * 100)}%）` : '';
         setTextIfChanged(cardMeta, 'cardMeta', `${genderTag}${gradeTag} ｜ ${target.getGrowthStage()}${growTag}\n${target.getStatusLabel()}`);
@@ -1159,7 +1161,33 @@
     state.selectedShrimpId = shrimp.id;
     renameRow.classList.remove('open');
     shrimpCard.classList.add('visible');
+    syncFollowBtn();
     updateHUD();
+  }
+
+  // ---------- 微距跟拍：指定一隻蝦，巡遊鏡頭一直跟著牠 ----------
+  function isFollowing(shrimpId) {
+    return state.cruiseOn && Ada3DEngine.cruiseLockId !== null && Ada3DEngine.cruiseLockId === shrimpId;
+  }
+  function syncFollowBtn() {
+    if (!followBtn) return;
+    const on = state.selectedShrimpId !== null && isFollowing(state.selectedShrimpId);
+    const label = on ? '停止跟拍' : '微距跟拍';
+    if (followBtn.textContent !== label) followBtn.textContent = label;
+    followBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  function lockCruiseOn(shrimp, announce = true) {
+    const wasOn = state.cruiseOn;
+    if (state.mode === 'decor') setMode('observe');
+    state.cruiseOn = true;
+    if (!wasOn) Ada3DEngine.targetUserZoom = 1.0;
+    Ada3DEngine.cruiseLockId = shrimp.id;
+    Ada3DEngine.cruiseTargetId = shrimp.id;
+    Ada3DEngine.cruiseTimer = 6.5;
+    syncToggleButtons();
+    syncFollowBtn();
+    if (announce) App.showToast(`微距跟拍「${shrimp.getDisplayName()}」：鏡頭會一直跟著牠`, 2600);
+    else App.showToast(`改為跟拍「${shrimp.getDisplayName()}」`, 1800);
   }
 
   // 送養：按第一次變成「確定送養？」，4 秒內再按一次才移出缸外
@@ -1834,8 +1862,8 @@
 
     if (bestShrimp) {
       if (state.cruiseOn) {
-        Ada3DEngine.cruiseTargetId = bestShrimp.id;
-        Ada3DEngine.cruiseTimer = 8.0;
+        // 巡遊中點蝦＝指定跟拍這隻（不再自動換下一隻）
+        lockCruiseOn(bestShrimp, false);
       }
       openShrimpCard(bestShrimp);
       return;
@@ -2563,6 +2591,8 @@
 
     cruiseBtn.classList.toggle('active', state.cruiseOn);
     setBtnLabel(cruiseBtn, state.cruiseOn ? '結束巡遊' : '微距巡遊');
+    if (!state.cruiseOn) Ada3DEngine.cruiseLockId = null;
+    syncFollowBtn();
 
     const theme = LIGHT_THEMES[state.lightMode] || LIGHT_THEMES.solar;
     lightBtn.setAttribute('data-light-icon', state.lightMode);
@@ -3146,11 +3176,12 @@
     if (state.mode === 'decor') setMode('observe');
     closeSubPopovers();
     state.cruiseOn = !state.cruiseOn;
+    Ada3DEngine.cruiseLockId = null; // 從這裡開的是輪流巡遊
     if (state.cruiseOn) {
       Ada3DEngine.targetUserZoom = 1.0;
       const picked = Ada3DEngine.pickNextCruiseShrimp();
       if (picked) openShrimpCard(picked);
-      App.showToast('開啟「90mm f/2.8 微距單眼巡遊」：自動對焦追拍缸內觀賞蝦', 3000);
+      App.showToast('開啟「90mm f/2.8 微距單眼巡遊」：自動輪流追拍；點任一隻蝦或觀察卡的「微距跟拍」可指定跟拍', 3600);
     } else {
       Ada3DEngine.targetUserZoom = 1.0;
       App.showToast('結束微距巡遊，回到全景視角');
@@ -3214,6 +3245,24 @@
     SoundEngine.playLightSwitch();
     saveState();
   });
+
+  if (followBtn) {
+    followBtn.addEventListener('click', () => {
+      const s = state.shrimps.find((o) => o.id === state.selectedShrimpId);
+      if (!s) return;
+      if (isFollowing(s.id)) {
+        // 停止跟拍：結束巡遊、回到原本視角
+        state.cruiseOn = false;
+        Ada3DEngine.cruiseLockId = null;
+        Ada3DEngine.targetUserZoom = 1.0;
+        syncToggleButtons();
+        App.showToast('停止跟拍，回到全景視角', 1800);
+      } else {
+        lockCruiseOn(s, true);
+      }
+      SoundEngine.playLightSwitch();
+    });
+  }
 
   if (rehomeBtn) {
     rehomeBtn.addEventListener('click', () => {

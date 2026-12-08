@@ -117,6 +117,7 @@
     cruiseBlend: 0,
     cruiseTargetId: null,
     cruiseTimer: 0,
+    cruiseLockId: null, // 指定跟拍的蝦（null＝輪流巡遊）
     userZoom: 1.0,
     targetUserZoom: 1.0,
     zoomAnchorX: 550,
@@ -4682,6 +4683,16 @@
 
       if (state.cruiseOn && !isDecor && state.shrimps.length > 0) {
         this.cruiseTimer -= dt;
+        // 指定跟拍：一直鎖定同一隻；那隻送養或死亡時改回輪流巡遊
+        if (this.cruiseLockId !== null) {
+          const locked = state.shrimps.find((s) => s.id === this.cruiseLockId);
+          if (locked) {
+            this.cruiseTargetId = locked.id;
+            this.cruiseTimer = 6.5;
+          } else {
+            this.cruiseLockId = null;
+          }
+        }
         let targetShrimp = state.shrimps.find((s) => s.id === this.cruiseTargetId);
         if (!targetShrimp || this.cruiseTimer <= 0) {
           targetShrimp = this.pickNextCruiseShrimp();

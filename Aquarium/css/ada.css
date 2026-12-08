@@ -873,11 +873,10 @@ body.decor-editing .toast {
 
 .studio-row {
   display: flex;
+  flex-wrap: wrap; /* 寬度不夠時換行，按鈕不會藏到畫面外 */
   align-items: center;
   gap: 6px;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
   padding: 2px;
 }
 .studio-row::-webkit-scrollbar {
@@ -1337,7 +1336,13 @@ body.tv-on .scape-preview-bar {
 .card-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 6px;
   margin-top: 10px;
+}
+/* 微距跟拍中：金色表示鏡頭正鎖定這隻 */
+.card-actions .card-follow[aria-pressed="true"] {
+  background: rgba(242, 213, 152, 0.3);
+  color: #ffffff;
 }
 .card-actions .rename-link {
   font-size: 11px;
@@ -1731,27 +1736,6 @@ body.decor-editing .eco-panel {
   }
   .dock-view .dock-cap {
     display: block;
-  }
-  /* 手機：放入蝦、視角、設定這些面板的按鈕比螢幕寬，左右滑不直覺也看不出還有東西，
-     改成多排換行全部攤開；太高時面板內可上下捲動 */
-  #shrimpPickerPanel,
-  #viewPanel,
-  #settingsPanel {
-    width: max-content;
-    max-width: calc(100% - 20px);
-    flex-wrap: wrap;
-    justify-content: center;
-    row-gap: 6px;
-    border-radius: 20px;
-    padding: 10px;
-    overflow-x: hidden;
-    overflow-y: auto;
-    max-height: calc(var(--app-h, 100vh) - var(--dock-clear) - 140px);
-  }
-  #shrimpPickerPanel .popover-sep,
-  #viewPanel .popover-sep,
-  #settingsPanel .popover-sep {
-    display: none;
   }
   /* 換水面板：數據一排、按鈕一排 */
   .floating-popover.water-panel {
@@ -3110,6 +3094,31 @@ body.tv-on .music-mini-stop {
   body.tv-on .mb-left { order: 4; }
   /* 歌曲卡片維持 relative，左側光帶才會貼在卡片上，而不是整個畫面的左緣 */
   body.tv-on .mb-songs { order: 5; min-height: 360px; position: relative; }
+}
+
+
+/* 視窗寬度不夠時（手機、或桌機把視窗縮小）：放入蝦、視角、設定這些面板的按鈕比畫面寬，
+   隱藏的捲軸讓人看不出還有東西，改成多排換行全部攤開；太高時面板內可上下捲動 */
+@media (max-width: 1100px) {
+  #shrimpPickerPanel,
+  #viewPanel,
+  #settingsPanel {
+    width: max-content;
+    max-width: calc(100% - 20px);
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 6px;
+    border-radius: 20px;
+    padding: 10px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    max-height: calc(var(--app-h, 100vh) - var(--dock-clear) - 140px);
+  }
+  #shrimpPickerPanel .popover-sep,
+  #viewPanel .popover-sep,
+  #settingsPanel .popover-sep {
+    display: none;
+  }
 }
 
 /* =========================================================
