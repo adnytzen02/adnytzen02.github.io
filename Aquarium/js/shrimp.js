@@ -219,6 +219,23 @@
       }
       if (this.behavior === 'pelletGraze') return '圍聚於玻璃餵食皿旁，以雙螯細細抱食軟化蝦糧';
       if (this.behavior === 'woodClimb') {
+        // 爬的是花樹流木時，改用花樹的描述
+        const onTree = this.woodTarget && this.woodTarget.kind === 'valley' && state.valleyWoods &&
+          state.valleyWoods[this.woodTarget.woodIdx] && state.valleyWoods[this.woodTarget.woodIdx].form === 'tree';
+        if (onTree && state.valleyWoods[this.woodTarget.woodIdx].shape === 'arch') {
+          if (this.woodUnder) return this.woodPart === 'main' ? '倒掛在 C 形拱木下緣刷藻' : '倒掛在斜倚流木下緣刷藻';
+          if (this.woodPart === 'reach') return '沿著斜倚的流木散步刷藻';
+          if (this.woodPart === 'sky') return '攀上小盆景樹的細幹，鑽進粉色羽葉';
+          if (this.woodPart === 'root') return '在盤根與落葉間撿拾微藻';
+          return '沿 C 形拱木一路往拱頂爬';
+        }
+        if (onTree) {
+          if (this.woodUnder) return '倒掛在花樹橫枝下緣，頭頂是粉色樹冠';
+          if (this.woodPart === 'reach') return '沿著低垂的花樹橫枝漫步刷藻';
+          if (this.woodPart === 'sky') return '攀上花樹高枝，鑽進粉色葉叢';
+          if (this.woodPart === 'root') return '在花樹盤根間撿拾落葉旁的微藻';
+          return '沿花樹主幹一步步往上爬';
+        }
         if (this.woodPart === 'mossHang' || this.woodUnder) return '倒掛於 3D 沉木橫枝下緣，前螯快速捏食刷藻';
         if (this.woodPart === 'reach') return '沿溪谷懸空沉木橫枝漫步刷食微藻';
         if (this.woodPart === 'fork' || this.woodPart === 'sky') return '順著蒼勁沉木分枝往上攀爬覓食';
@@ -254,8 +271,10 @@
       }
       const isIwagumi = state.layoutStyle === 'iwagumi';
       const isBlackrock = state.layoutStyle === 'blackrock';
+      const isNebula = state.layoutStyle === 'nebula';
       if (this.behavior === 'swim') {
         if (isBlackrock) return '巡游於黑岩山谷的峽谷水域';
+        if (isNebula) return '穿過飄落的粉色落葉，游向星空下的樹冠';
         return isIwagumi ? '巡游於青龍山岳開闊天際水域' : '巡游於深山溪谷開闊天光水域';
       }
       if (this.hunger < 35) return '食慾旺盛，沿底床搜尋餌料中';
@@ -274,6 +293,10 @@
           : '在翠綠矮珍珠草甸間專心享用微藻';
       }
       const onWhiteSand = App.getSandMix(this.x, this.zDepth) > 0.45;
+      if (isNebula) {
+        if (this.behavior === 'walk') return onWhiteSand ? '沿著鋪滿落葉的白砂小徑散步' : '穿過花樹下的矮珍珠草坡';
+        return onWhiteSand ? '在白砂小徑的落葉間挑撿藻屑' : '在花樹下的草坡專心刷藻';
+      }
       if (this.behavior === 'walk') {
         return onWhiteSand ? '悠遊橫越蜿蜒化妝白砂溪道' : '沿迷你矮珍珠翠綠草坡散步';
       }
@@ -287,12 +310,12 @@
       const dist = Math.hypot(dx, dy, dz * 0.85);
       if (dist > 255) return;
 
-      // 真實米蝦腹部彎折向後彈射（Tail-Flip Escape）：蝦頭朝向震源、蝦身沿 3D 遠離玻璃壁方向高速後退！
+      // 受驚彈射：一律頭朝前、背朝上，沿 3D 遠離震源的方向快速游開（不再倒退游）
       const hDist = Math.max(1e-3, Math.hypot(dx, dz));
       const escX = Math.abs(dx) < 1 && Math.abs(dz) < 1 ? -this.facing : (dx / hDist);
       const escZ = Math.abs(dx) < 1 && Math.abs(dz) < 1 ? 0 : (dz / hDist);
-      this.facing = escX >= 0 ? -1 : 1;
-      this.customYaw = -Math.atan2(-escZ, -escX);
+      this.facing = escX >= 0 ? 1 : -1;
+      this.customYaw = -Math.atan2(escZ, escX);
 
       const power = (1 - dist / 265) * 185 + 145;
       this.vx = escX * power;
@@ -344,8 +367,13 @@
       while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
       this.yaw += diffYaw * Math.min(1, dt * 10);
 
+      // 游泳一律正著游：離開葉背、流木下緣等倒掛位置一起游，就立刻翻回背朝上（快速翻正，不會側著或倒著游）
+      // isMidWaterApproach 在每步開頭會清掉，用上一步結束時記下的 swamLastStep 判斷是否正在游向目標
+      const freeSwim = this.behavior === 'swim' || this.behavior === 'dash' || this.swamLastStep === true;
+      if (freeSwim) this.isInverted = false;
       const targetRoll = this.isInverted ? Math.PI : 0;
-      this.rollAngle += (targetRoll - this.rollAngle) * Math.min(1, dt * 7);
+      this.rollAngle += (targetRoll - this.rollAngle) * Math.min(1, dt * (freeSwim ? 18 : 7));
+      if (freeSwim && Math.abs(this.rollAngle) < 0.02) this.rollAngle = 0;
 
       if (this.behavior === 'dash') {
         this.dashTimer -= dt;
@@ -1166,6 +1194,10 @@
         this.y = maxBottom;
         this.vy = 0;
       }
+
+      // 游向流木、莫絲、水草、網筒途中也算游泳：維持背朝上，抵達後才依位置倒掛
+      if (this.isMidWaterApproach) this.isInverted = false;
+      this.swamLastStep = this.isMidWaterApproach || this.behavior === 'swim' || this.behavior === 'dash';
     }
   }
 

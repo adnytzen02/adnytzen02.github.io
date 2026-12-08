@@ -19,7 +19,7 @@
   App.MAX_PELLETS = 28;
   App.MAX_DECORATIONS = 22;
 
-  App.LAYOUT_STYLES = ['valley', 'iwagumi', 'blackrock'];
+  App.LAYOUT_STYLES = ['valley', 'iwagumi', 'blackrock', 'nebula'];
   App.LAYOUT_THEMES = {
     valley: {
       id: 'valley',
@@ -46,10 +46,20 @@
       en: 'NATURE AQUARIUM · BLACK ROCK VALLEY',
       zh: '黑岩山谷 · 層岩峽谷水草缸',
       shortName: '黑岩山谷',
-      nextTip: '切換構圖：① 深山溪谷',
+      nextTip: '切換構圖：④ 星河花樹',
       toast: '已切換為《黑岩山谷》：左右兩座層理黑岩山夾出中央草谷，後景紅橙有莖草、前景碎石灘',
       resetTitle: '重新翻缸為《黑岩山谷》初始構圖？',
       resetDesc: '將恢復「左右層理黑岩山 + 中央綠草山谷 + 後景紅橙有莖草 + 前景碎石灘」初始構圖與初始觀賞蝦。'
+    },
+    nebula: {
+      id: 'nebula',
+      en: 'NATURE AQUARIUM · NEBULA BLOSSOM TREE',
+      zh: '星河花樹 · 夜櫻流木缸',
+      shortName: '星河花樹',
+      nextTip: '切換構圖：① 深山溪谷',
+      toast: '已切換為《星河花樹》：C 形拱木與流木小樹長滿粉色樹葉，粉色落葉在水中緩緩飄落，後景換成星空星雲',
+      resetTitle: '重新翻缸為《星河花樹》初始構圖？',
+      resetDesc: '將恢復「C 形拱木與粉葉小盆景樹 + 三株粉葉小樹 + 飄落的粉色落葉 + 苔石與卵石點綴 + 白砂小徑 + 矮珍珠草坡 + 星空星雲背景」初始構圖與初始觀賞蝦。'
     },
     blank: {
       id: 'blank',
@@ -381,7 +391,8 @@
     savedLayouts: {
       valley: null,
       iwagumi: null,
-      blackrock: null
+      blackrock: null,
+      nebula: null
     },
     mode: 'observe',
     viewMode: 'front',
@@ -462,6 +473,12 @@
     if (state.layoutStyle === 'blank') {
       return tl + tw * 0.5;
     }
+    if (state.layoutStyle === 'nebula') {
+      // 《星河花樹》：白砂小徑從右前方彎向花樹後方
+      const hzN = Math.max(80, state.halfDepth || 220);
+      const zN = Math.max(-1, Math.min(1, z / hzN));
+      return tl + tw * (0.625 + zN * 0.075 + Math.sin(zN * 2.3 + 0.4) * 0.028);
+    }
     const hz = Math.max(80, state.halfDepth || 220);
     const zNorm = Math.max(-1, Math.min(1, z / hz));
     const curve = 0.512 - zNorm * 0.062 + Math.sin(zNorm * 2.65 + 0.3) * 0.042;
@@ -488,7 +505,10 @@
     const center = App.getSandRiverCenter(z);
     const zNorm = Math.max(-1, Math.min(1, z / hz));
     const depth01 = (zNorm + 1) * 0.5;
-    const halfWidth = tw * (0.024 + Math.pow(depth01, 1.22) * 0.102);
+    // 《星河花樹》的小徑比溪谷窄，往後收成一條細線，看起來更深遠
+    const halfWidth = state.layoutStyle === 'nebula'
+      ? tw * (0.012 + Math.pow(depth01, 1.35) * 0.072)
+      : tw * (0.024 + Math.pow(depth01, 1.22) * 0.102);
     const dist = Math.abs(x - center);
     const raw = 1 - (dist - halfWidth * 0.55) / Math.max(6, halfWidth * 0.62);
     const clamped = Math.max(0, Math.min(1, raw));
@@ -531,6 +551,21 @@
       const rearRiseB = Math.pow(rearFactor, 1.2) * (th * 0.09);
       const rollB = Math.sin(nx * Math.PI * 2.6 + zNorm * 1.9) * (th * 0.006);
       return tb - th * 0.05 - rearRiseB - rollB;
+    }
+
+    if (state.layoutStyle === 'nebula') {
+      // 《星河花樹》：花樹站在中央偏左的小丘上，後景緩升；右後方一道矮坡，白砂小徑略低於草坡
+      const g2n = (cx, cz, sx, sz) => {
+        const dx = (nx - cx) / sx, dz = (zNorm - cz) / sz;
+        return Math.exp(-(dx * dx + dz * dz));
+      };
+      const treeKnoll = g2n(0.36, -0.12, 0.22, 0.62) * (th * 0.085);
+      const rightBank = g2n(0.88, -0.34, 0.16, 0.58) * (th * 0.055);
+      const leftBank = g2n(0.06, -0.40, 0.12, 0.60) * (th * 0.04);
+      const rearRiseN = Math.pow(rearFactor, 1.4) * (th * 0.082);
+      const pathDip = App.getSandMix(x, z) * (th * 0.012);
+      const rollN = Math.sin(nx * Math.PI * 4.2 + zNorm * 2.2) * (th * 0.006);
+      return tb - th * 0.05 - treeKnoll - rightBank - leftBank - rearRiseN - rollN + pathDip;
     }
 
     if (state.layoutStyle === 'blackrock') {
@@ -742,6 +777,131 @@
     };
   }
 
+  // ---------- 《星河花樹》花樹流木骨架 ----------
+  // 區域座標：原點在樹根、y 往上、x 已乘上方向（side 'left' → 樹冠往右延伸）；單位同主景流木，最後乘上 vw.scale。
+  // 繪製（nebula.js）、碰撞膠囊（physics.js）、米蝦攀爬（下方 getValleyWoodBranchPoint）共用這一份，三者永遠對得上。
+  //   branches：{ key, pts, r0, r1, maxU, phys }，phys = false 的細枝只畫、不碰撞
+  //   blooms：花團橢球 { x, y, z, r }（花團不碰撞，米蝦可以穿過花叢）
+  // 高度 H 是樹根到水面的距離：s ≥ 1 時樹冠貼齊水面下方；s < 1 時整棵等比例縮小
+  const _treeCache = new Map();
+  App.getBlossomTreeSkeleton = function getBlossomTreeSkeleton(vw) {
+    const sc = vw.scale || 1;
+    const waterTop2D = state.tankTop + (state.tankBottom - state.tankTop) * 0.058;
+    const fit = Math.min(1, vw.s || 1);
+    // 直立的高缸（手機直式）不讓樹長成細長的棒棒糖：區域高度最多 600，樹冠停在水中段
+    const H = Math.round(Math.max(150, Math.min(600, ((vw.y - waterTop2D) * fit) / sc)));
+    const d = vw.side === 'right' ? -1 : 1;
+    const arch = vw.shape === 'arch';
+    const key = H * 4 + (d > 0 ? 1 : 0) + (arch ? 2 : 0);
+    const hit = _treeCache.get(vw.id);
+    if (hit && hit.key === key) return hit.data;
+
+    const P = (x, y, z) => [x * d, y, z];
+    const data = arch ? archTreeSkeleton(H, d, P) : blossomTreeSkeleton(H, d, P);
+    if (_treeCache.size > 32) _treeCache.clear();
+    _treeCache.set(vw.id, { key, data });
+    return data;
+  };
+
+  // 碰撞用的取樣點：沿著和攀爬相同的 Catmull-Rom 曲線，每段控制點之間取 2 段，膠囊才貼得住彎曲的枝幹
+  function finishSkeleton(H, R0, d, branches, blooms) {
+    for (const b of branches) {
+      if (!b.phys) continue;
+      const m = (b.pts.length - 1) * 2;
+      b.samples = [];
+      for (let k = 0; k <= m; k++) {
+        const u = k / m;
+        const e = evalCatmullRom3D(b.pts, u);
+        b.samples.push([e.x, e.y, e.z, b.r0 + (b.r1 - b.r0) * Math.pow(u, 0.82)]);
+      }
+    }
+    const byKey = {};
+    for (const b of branches) byKey[b.key] = b;
+    return { H, R0, dir: d, branches, byKey, blooms };
+  }
+  // minU：攀爬的起點（盤根從樹幹中心長出，前段埋在樹幹裡）；deco：沿枝條另外長粉色羽葉（'flower' 大葉團、'leaf' 盆景小葉團，名稱沿用舊版）
+  const treeBranch = (k, pts, r0, r1, maxU, phys = true, minU = 0.1, deco = null) => ({ key: k, pts, r0, r1, maxU, minU, phys, deco });
+
+  // 參考圖造型（shape: 'arch'）：C 形拱木＋拱下斜倚的流木與一株粉葉小盆景樹
+  function archTreeSkeleton(H, d, P) {
+    const br = treeBranch;
+    const branches = [
+      // C 形拱木：粗壯樹頭往左後仰，往上拱成弧頂，再往右彎下、末端朝下（蝦可一路爬上拱頂，或倒掛在拱下）
+      br('main', [P(0, -6, 0), P(-22, H * 0.16, 4), P(-30, H * 0.36, 2), P(-14, H * 0.56, -2),
+        P(30, H * 0.70, -6), P(96, H * 0.75, -8), P(160, H * 0.68, -6), P(196, H * 0.54, -2)], 30, 7, 0.95, true, 0.1, 'flower'),
+      // 斜倚流木：從拱木右下方的底床往左上斜靠，頂端停在 C 形開口裡
+      br('reach', [P(168, -8, 24), P(140, H * 0.12, 20), P(106, H * 0.25, 16), P(74, H * 0.36, 12)], 16, 6, 0.9),
+      // 小盆景樹的細幹：從斜倚流木上段長出，S 形往上
+      br('sky', [P(92, H * 0.30, 15), P(100, H * 0.38, 17), P(90, H * 0.45, 18), P(102, H * 0.52, 17)], 3.8, 1.4, 0.9, true, 0.2),
+      // 盤根與底床上橫躺的根塊
+      br('root', [P(2, 9, 2), P(20, -2, 32), P(38, -12, 52)], 10, 2.4, 0.86, true, 0.35),
+      br('root2', [P(-2, 9, -2), P(-40, -3, 12), P(-68, -12, 22)], 9.5, 2.4, 0.86, true, 0.35),
+      br('root3', [P(34, -4, 40), P(66, 4, 46), P(100, -2, 42), P(126, -8, 36)], 8, 4, 0.9),
+      br('root4', [P(166, 0, 24), P(184, -6, 38), P(198, -12, 48)], 11, 3, 0.86, true, 0.45),
+      // 拱身左上的斷枝殘樁、盆景樹的細枝（只畫不碰撞）
+      br('spur', [P(-14, H * 0.56, -2), P(-34, H * 0.64, -2), P(-42, H * 0.68, -4)], 5, 1.6, 0.9, false),
+      br('b1', [P(90, H * 0.45, 18), P(72, H * 0.49, 20), P(58, H * 0.50, 22)], 1.6, 0.5, 0.9, false, 0.1, 'leaf'),
+      br('b2', [P(98, H * 0.48, 17), P(118, H * 0.51, 18), P(134, H * 0.52, 20)], 1.5, 0.5, 0.9, false, 0.1, 'leaf'),
+      br('b3', [P(102, H * 0.52, 17), P(96, H * 0.57, 17), P(100, H * 0.60, 17)], 1.4, 0.5, 0.9, false, 0.1, 'leaf')
+    ];
+    const R0 = Math.max(18, Math.min(60, H * 0.12));
+    // kind：'flower' 大葉團、'leaf' 盆景平展小葉團（全部是粉色羽狀樹葉）；flat：橢球的高度比例
+    const bl = (x, y, z, k, kind, flat) => ({ x: x * d, y, z, r: R0 * k, kind, flat });
+    const blooms = [
+      // 粉色葉團貼著拱身一路長（參考圖裡莫絲的位置），扁平、不遮住拱形
+      bl(-32, H * 0.44, 4, 0.45, 'flower', 0.5), bl(-18, H * 0.60, 0, 0.55, 'flower', 0.45),
+      bl(24, H * 0.74, -4, 0.6, 'flower', 0.42), bl(70, H * 0.79, -6, 0.62, 'flower', 0.4),
+      bl(124, H * 0.78, -6, 0.6, 'flower', 0.4), bl(170, H * 0.70, -4, 0.55, 'flower', 0.45),
+      bl(198, H * 0.55, 0, 0.5, 'flower', 0.55), bl(-40, H * 0.69, -2, 0.35, 'flower', 0.5),
+      // 小盆景樹的粉色羽狀葉團：一層層往兩側平展
+      bl(60, H * 0.52, 22, 0.5, 'leaf', 0.4), bl(84, H * 0.55, 20, 0.6, 'leaf', 0.4),
+      bl(110, H * 0.55, 19, 0.58, 'leaf', 0.4), bl(134, H * 0.55, 21, 0.5, 'leaf', 0.4),
+      bl(98, H * 0.61, 18, 0.55, 'leaf', 0.42), bl(76, H * 0.60, 19, 0.38, 'leaf', 0.4),
+      bl(120, H * 0.62, 18, 0.4, 'leaf', 0.4)
+    ];
+    return finishSkeleton(H, R0, d, branches, blooms);
+  }
+
+  // 原本的開展花樹（shape 未設定；後景與前景的小花樹、「花樹流木」按鈕放的樹）
+  function blossomTreeSkeleton(H, d, P) {
+    const fork = P(5, H * 0.47, -4);
+    // minU：攀爬的起點；盤根從樹幹中心長出，前三成埋在樹幹裡，蝦要從露出來的地方開始爬
+    const br = (k, pts, r0, r1, maxU, phys = true, minU = 0.1) =>
+      treeBranch(k, pts, r0, r1, maxU, phys, minU, phys && !k.startsWith('root') && k !== 'main' && k !== 'front' ? 'flower' : (phys ? null : 'flower'));
+    const branches = [
+      // 主幹：微 S 形往上，在 0.47H 處分岔
+      br('main', [P(0, -6, 0), P(9, H * 0.17, 5), P(-5, H * 0.33, 2), fork], 18, 10, 0.94),
+      // 低垂長橫枝：伸向白砂小徑上方，米蝦最常在這裡倒掛刷藻
+      br('reach', [P(-3, H * 0.34, 2), P(54, H * 0.42, 20), P(118, H * 0.49, 30), P(184, H * 0.48, 16)], 8.2, 1.8, 0.9),
+      br('sky', [fork, P(16, H * 0.61, -14), P(2, H * 0.74, -28), P(20, H * 0.83, -36)], 7.6, 1.7, 0.86),
+      br('left', [fork, P(-48, H * 0.57, 8), P(-110, H * 0.65, 16), P(-162, H * 0.63, 4)], 8.4, 1.8, 0.9),
+      br('back', [fork, P(46, H * 0.59, -24), P(94, H * 0.69, -46), P(136, H * 0.71, -58)], 6.6, 1.5, 0.88),
+      br('front', [P(-2, H * 0.39, 2), P(-28, H * 0.46, 28), P(-56, H * 0.51, 44)], 5.2, 1.4, 0.88),
+      // 三條抓地盤根
+      br('root', [P(2, 10, 2), P(12, -2, 32), P(20, -12, 58)], 7.4, 1.8, 0.86, true, 0.3),
+      br('root2', [P(-2, 9, -1), P(-36, -3, 14), P(-64, -12, 24)], 7.0, 1.8, 0.86, true, 0.3),
+      br('root3', [P(2, 8, -3), P(32, -3, -22), P(58, -12, -34)], 6.6, 1.6, 0.86, true, 0.3),
+      // 撐住花團的細枝（只畫不碰撞）
+      br('t1', [P(-110, H * 0.65, 16), P(-136, H * 0.72, 30), P(-148, H * 0.76, 36)], 2.8, 0.6, 0.9, false),
+      br('t2', [P(-78, H * 0.61, 12), P(-94, H * 0.69, -8), P(-102, H * 0.74, -16)], 2.6, 0.6, 0.9, false),
+      br('t3', [P(118, H * 0.49, 30), P(138, H * 0.56, 44), P(150, H * 0.60, 50)], 2.6, 0.6, 0.9, false),
+      br('t4', [P(80, H * 0.45, 24), P(94, H * 0.54, 8), P(102, H * 0.59, 0)], 2.4, 0.6, 0.9, false),
+      br('t5', [P(2, H * 0.74, -28), P(-26, H * 0.80, -22), P(-38, H * 0.83, -18)], 2.4, 0.6, 0.9, false),
+      br('t6', [P(94, H * 0.69, -46), P(110, H * 0.77, -30), P(118, H * 0.81, -24)], 2.4, 0.6, 0.9, false),
+      br('t7', [fork, P(30, H * 0.59, 18), P(44, H * 0.67, 26)], 3.0, 0.7, 0.9, false),
+      br('t8', [P(-48, H * 0.57, 8), P(-60, H * 0.66, 30), P(-66, H * 0.70, 40)], 2.4, 0.6, 0.9, false)
+    ];
+    const R0 = Math.max(26, Math.min(60, H * 0.12));
+    const bl = (x, y, z, k) => ({ x: x * d, y, z, r: R0 * k, kind: 'flower', flat: 0.7 });
+    const blooms = [
+      bl(-156, H * 0.69, 12, 1.0), bl(-100, H * 0.74, -6, 1.1), bl(-46, H * 0.77, 16, 1.0),
+      bl(4, H * 0.82, -24, 1.25), bl(60, H * 0.79, -14, 1.15), bl(116, H * 0.78, -34, 1.05),
+      bl(148, H * 0.61, 42, 0.95), bl(182, H * 0.53, 18, 0.72), bl(94, H * 0.59, 6, 0.82),
+      bl(-62, H * 0.55, 42, 0.72), bl(40, H * 0.69, 26, 0.88), bl(-20, H * 0.68, -30, 0.9)
+    ];
+    return finishSkeleton(H, R0, d, branches, blooms);
+  }
+
   // 取得《深山溪谷》兩側高聳 3D 主景杜鵑根流木（state.valleyWoods）任意枝幹表面攀爬／倒掛點
   App.getValleyWoodBranchPoint = function getValleyWoodBranchPoint(woodIdx, branchKey = 'main', t = 0.45, underSide = false) {
     const vw = state.valleyWoods && state.valleyWoods[woodIdx];
@@ -753,8 +913,13 @@
     const toSurfaceH = Math.max(120, (vw.y - waterTop2D) / sc);
     const mainTopH = vw.side === 'left' ? toSurfaceH + 24 : toSurfaceH * 0.88;
 
-    let pts, r0, r1, maxU = 0.88;
-    if (branchKey === 'reach') {
+    let pts, r0, r1, maxU = 0.88, minU = 0.10;
+    if (vw.form === 'tree') {
+      // 花樹：同一組枝幹名稱（main／reach／sky／root）對應到花樹的主幹、低垂橫枝、上揚枝與前盤根
+      const tb = App.getBlossomTreeSkeleton(vw).byKey;
+      const b = tb[branchKey] || tb.main;
+      pts = b.pts; r0 = b.r0; r1 = b.r1; maxU = b.maxU; minU = b.minU;
+    } else if (branchKey === 'reach') {
       // 探向中央白砂溪谷上方的懸空橫枝（極適合正面觀賞米蝦沿枝散步或倒掛刷藻！）
       pts = [
         [16 * dir, mainTopH * 0.44, 14],
@@ -788,15 +953,30 @@
       maxU = vw.side === 'left' ? 0.74 : 0.86;
     }
 
-    const u = Math.max(0.10, Math.min(maxU, t));
+    const u = Math.max(minU, Math.min(maxU, t));
     const res = evalCatmullRom3D(pts, u);
     const rBranch = (r0 + (r1 - r0) * Math.pow(u, 0.82)) * sc;
 
-    const wx = vw.x + res.x * sc;
+    let wx = vw.x + res.x * sc;
     const centerY2D = vw.y - res.y * sc;
-    const wz = vw.z + res.z * sc;
+    let wz = vw.z + res.z * sc;
     // 正爬時步足爪尖踩在樹皮上表面；倒掛時身體翻轉 180° 爪尖精準扣住樹枝下緣！
-    const wy = underSide ? (centerY2D + rBranch + 4.8) : (centerY2D - rBranch - 1.8);
+    let wy = underSide ? (centerY2D + rBranch + 4.8) : (centerY2D - rBranch - 1.8);
+    if (vw.form === 'tree') {
+      // 花樹的主幹幾乎直立，只往上偏移會埋進樹幹裡：改沿「垂直於枝幹」的方向，
+      // 正爬往上前方、倒掛往下前方偏移，蝦貼在樹皮表面，從正面也看得到
+      const tl = Math.hypot(res.tx, res.ty, res.tz) || 1;
+      const tx = res.tx / tl, ty = res.ty / tl, tz = res.tz / tl;
+      const uy = underSide ? -1 : 1, uz = underSide ? 0.3 : 0.55;
+      const dp = uy * ty + uz * tz;
+      let nx = -dp * tx, ny = uy - dp * ty, nz = uz - dp * tz;
+      const nl = Math.hypot(nx, ny, nz);
+      if (nl < 0.15) { nx = 0; ny = 0; nz = 1; } else { nx /= nl; ny /= nl; nz /= nl; }
+      const off = rBranch + (underSide ? 4.8 : 1.8);
+      wx += nx * off;
+      wz += nz * off;
+      wy = centerY2D - ny * off;
+    }
     const horizLen = Math.max(0.001, Math.hypot(res.tx, res.tz));
     const slope = Math.atan2(res.ty, horizLen);
 
@@ -1110,6 +1290,16 @@
       return;
     }
 
+    if (style === 'nebula') {
+      // ④《星河花樹》：樹根前一團莫絲、小徑右側鹿角苔球、左前景一團莫絲
+      state.decorations.push(
+        App.createDecoration('moss',   { x: tl + tw * 0.33, z:  hz * 0.22, scale: 0.88, flip: 1,  seed: 93 }),
+        App.createDecoration('riccia', { x: tl + tw * 0.80, z:  hz * 0.06, scale: 0.92, flip: -1, seed: 97 }),
+        App.createDecoration('moss',   { x: tl + tw * 0.12, z:  hz * 0.30, scale: 0.80, flip: 1,  seed: 101 })
+      );
+      return;
+    }
+
     if (style === 'blackrock') {
       // ③《黑岩山谷》：右側岩間萊姆綠鹿角苔球、谷口兩團莫絲、後景針葉草與紅宮廷
       state.decorations.push(
@@ -1144,7 +1334,7 @@
   // 旋轉方向與 three.js 的 rotation.y 相同：
   //   世界 = 中心 + (lx·cos + lz·sin, −lx·sin + lz·cos)；局部 = (dx·cos − dz·sin, dx·sin + dz·cos)
   // =========================================================
-  App.SCAPE_BASES = ['valley', 'iwagumi', 'blackrock', 'blank'];
+  App.SCAPE_BASES = ['valley', 'iwagumi', 'blackrock', 'nebula', 'blank'];
 
   // 局部座標（相對物件中心、未旋轉）轉成世界座標；out 重複使用，避免熱路徑配置
   App.rotateOffset = function rotateOffset(lx, lz, cosR, sinR, out) {
@@ -1245,6 +1435,49 @@
       grass('band', 0.36, -0.40, 9, 0.22);
       grass('band', 0.44, -0.60, 8, 0.20);
       grass('band', 0.86, -0.42, 9, 0.24);
+      return sc;
+    }
+
+    if (base === 'nebula') {
+      // ④《星河花樹》：中央偏左小丘上一株主花樹，後景左右各一株小花樹拉出遠近，右前方一株迷你花樹；
+      // 後景刻意留空，讓星空星雲透出來
+      sc.woods.push({ id: nid('w'), form: 'tree', shape: 'arch', side: 'left', x: 0.34, z: -0.12, rot: 0, s: 1 });
+      sc.woods.push({ id: nid('w'), form: 'tree', side: 'right', x: 0.81, z: -0.56, rot: 0.32, s: 0.62 });
+      sc.woods.push({ id: nid('w'), form: 'tree', side: 'left', x: 0.15, z: -0.64, rot: -0.35, s: 0.5 });
+      sc.woods.push({ id: nid('w'), form: 'tree', side: 'right', x: 0.86, z: 0.32, rot: 0.5, s: 0.4 });
+      // 主花樹樹根旁的苔石，讓樹看起來「站」在丘上
+      stone(0.27, 0.10, 0.046, 0.058, 0.24, true);
+      stone(0.45, 0.14, 0.036, 0.044, -0.20, true);
+      stone(0.21, -0.30, 0.042, 0.060, 0.30, true);
+      stone(0.31, -0.01, 0.028, 0.034, 0.20, true);
+      stone(0.42, -0.05, 0.026, 0.030, -0.30, false, { lava: true });
+      // 後景小花樹腳下的石頭
+      stone(0.77, -0.46, 0.040, 0.052, -0.22, true);
+      stone(0.90, -0.62, 0.032, 0.044, 0.26, true);
+      stone(0.21, -0.56, 0.030, 0.040, 0.20, true);
+      stone(0.08, -0.50, 0.026, 0.034, -0.15, false);
+      // 小徑兩側的矮石與迷你花樹的底石
+      stone(0.78, 0.38, 0.044, 0.052, -0.18, true);
+      stone(0.94, 0.20, 0.034, 0.040, 0.22, true);
+      stone(0.90, -0.22, 0.058, 0.084, -0.26, true);
+      stone(0.55, 0.52, 0.030, 0.034, 0.12, false);
+      stone(0.70, 0.08, 0.026, 0.030, -0.10, false);
+      // 前景靠玻璃的小卵石點綴（夾一兩顆火山石增加色彩）
+      stone(0.07, 0.74, 0.022, 0.022, 0.05, false);
+      stone(0.17, 0.82, 0.018, 0.020, -0.10, false, { lava: true });
+      stone(0.39, 0.78, 0.022, 0.022, 0.08, false);
+      stone(0.47, 0.86, 0.016, 0.020, -0.06, false);
+      stone(0.64, 0.80, 0.024, 0.024, 0.10, false);
+      stone(0.73, 0.88, 0.016, 0.020, 0.00, false, { lava: true });
+      stone(0.95, 0.76, 0.020, 0.022, -0.08, false);
+      // 只有低矮的細葉草，高度不超過缸高兩成，不擋住星空
+      grass('hair', 0.07, -0.78, 8, 0.16);
+      grass('hair', 0.27, -0.86, 7, 0.14);
+      grass('band', 0.62, -0.74, 8, 0.18);
+      grass('hair', 0.97, -0.44, 6, 0.14);
+      grass('hair', 0.71, -0.88, 6, 0.12);
+      // 右後角一叢矮紅草，呼應樹冠的粉色
+      stem(0.95, -0.86, 8, 0.24, 'red');
       return sc;
     }
 
@@ -1400,12 +1633,18 @@
     const hz = state.halfDepth || 220;
     const x = tl + tw * sp.x;
     const z = clamp(sp.z * hz, -(hz - 20), hz - 20);
-    const baseScale = sp.side === 'left'
-      ? Math.min(1.22, Math.max(0.82, tw / 920))
-      : Math.min(1.16, Math.max(0.78, tw / 940));
+    const isTree = sp.form === 'tree';
+    // 花樹的樹冠很寬：窄螢幕時允許縮得更小，樹冠才不會穿出側玻璃
+    const baseScale = isTree
+      ? Math.min(1.2, Math.max(0.36, tw / 1000))
+      : (sp.side === 'left'
+        ? Math.min(1.22, Math.max(0.82, tw / 920))
+        : Math.min(1.16, Math.max(0.78, tw / 940)));
     const rot = sp.rot || 0;
     return {
       id: sp.id,
+      ...(isTree ? { form: 'tree' } : {}),
+      ...(isTree && sp.shape === 'arch' ? { shape: 'arch' } : {}),
       side: sp.side === 'right' ? 'right' : 'left',
       x,
       z,
@@ -1491,6 +1730,8 @@
       const e = epiList(w.epi);
       out.woods.push({
         id: uniq(w.id, 'w', i), side: w.side === 'right' ? 'right' : 'left',
+        ...(w.form === 'tree' ? { form: 'tree' } : {}),
+        ...(w.form === 'tree' && w.shape === 'arch' ? { shape: 'arch' } : {}),
         x: num(w.x, 0.05, 0.95, 0.5), z: num(w.z, -0.9, 0.9, 0),
         rot: num(w.rot, -Math.PI * 4, Math.PI * 4, 0), s: num(w.s, 0.6, 1.4, 1), ...(e ? { epi: e } : {})
       });
@@ -1519,7 +1760,7 @@
   };
 
   App.MAX_HARDSCAPE_ROCKS = 40;
-  App.MAX_HERO_WOODS = 4;
+  App.MAX_HERO_WOODS = 6;
   App.MAX_PLANT_CLUSTERS = 24;
 
   // 依目前的造景資料，重新產生所有主景物件
@@ -1563,7 +1804,7 @@
 
     // 1. 碎石
     state.pebbles = [];
-    if (style === 'valley') {
+    if (style === 'valley' || style === 'nebula') {
       for (let i = 0; i < 115; i++) {
         const z = (-hz + 20) + ((i * 53) % Math.max(40, state.tankDepth - 40));
         const riverC = App.getSandRiverCenter(z);
@@ -1660,6 +1901,31 @@
           y: App.getSubstrateY(px, pz),
           z: pz,
           scale: (0.85 + (i % 5) * 0.15) * (sm > 0.3 ? 0.8 : 1),
+          rot: p1 * Math.PI * 2,
+          shade: i % 4
+        });
+      }
+    } else if (style === 'nebula') {
+      // 《星河花樹》：前中景鋪滿矮珍珠，避開白砂小徑、石頭與樹根
+      const trees = (state.valleyWoods || []).filter((w) => w.form === 'tree');
+      for (let i = 0; i < 1100; i++) {
+        const p1 = (Math.abs(Math.sin(i * 12.9898 + 2.7)) * 1000) % 1;
+        const p2 = (Math.abs(Math.sin(i * 78.233 + 5.3)) * 1000) % 1;
+        const px = tl + 16 + p1 * (tw - 32);
+        const pz = -hz * 0.62 + p2 * (hz * 1.55);
+        const sandMix = App.getSandMix(px, pz);
+        if (sandMix > 0.22) continue;
+        if (insideAnyRock(px, pz, 0.95)) continue;
+        let nearRoot = false;
+        for (const t of trees) {
+          if (Math.hypot(px - t.x, pz - t.z) < 26 * t.scale) { nearRoot = true; break; }
+        }
+        if (nearRoot) continue;
+        state.carpetTufts.push({
+          x: px,
+          y: App.getSubstrateY(px, pz),
+          z: pz,
+          scale: (0.9 + (i % 5) * 0.15) * (1 - sandMix * 0.45),
           rot: p1 * Math.PI * 2,
           shade: i % 4
         });

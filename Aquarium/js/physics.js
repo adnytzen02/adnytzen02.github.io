@@ -65,7 +65,7 @@
   // 預先配置之 3D 沉木錐形膠囊碰撞表（Flat Float32Array，Stride = 8: ax, ay, az, bx, by, bz, rA, rB）
   // metaKind: 1 = valleyWood (id = woodIdx), 2 = decor wood (id = decor.id), 3 = decor cave (id = decor.id)
   // ============================================================================
-  const MAX_WOOD_CAPSULES = 160; // 4 根主景流木＋造景全換成流木／樹洞時約 150 段
+  const MAX_WOOD_CAPSULES = 420; // 6 棵花樹（每棵 46 段）＋造景全換成流木／樹洞時約 390 段
   const _woodCaps = new Float32Array(MAX_WOOD_CAPSULES * 8);
   const _woodMetaKind = new Int8Array(MAX_WOOD_CAPSULES);
   const _woodMetaId = new Int32Array(MAX_WOOD_CAPSULES);
@@ -322,6 +322,20 @@
           r0 * sc, r1 * sc, 1, vIdx
         );
       };
+
+      // 《星河花樹》花樹流木：用 config.js 骨架沿曲線的取樣點（和繪製、攀爬同一條曲線），相鄰兩點一顆錐形膠囊
+      if (vw.form === 'tree' && App.getBlossomTreeSkeleton) {
+        const tree = App.getBlossomTreeSkeleton(vw);
+        for (let b = 0; b < tree.branches.length; b++) {
+          const smp = tree.branches[b].samples;
+          if (!smp) continue;
+          for (let k = 0; k + 1 < smp.length; k++) {
+            const a = smp[k], c = smp[k + 1];
+            addLocalSeg(a[0], a[1], a[2], c[0], c[1], c[2], a[3] * 0.92, c[3] * 0.92);
+          }
+        }
+        continue;
+      }
 
       // 主斜幹 3 段錐形膠囊
       addLocalSeg(-42 * dir, -10, -24, -8 * dir, mainTopH * 0.36, 12, 13.5, 9.6);
@@ -2168,8 +2182,10 @@
           }
 
           // (B) 對全缸 3D 沉木枝幹錐形膠囊防穿模切面滑動（排除正主動攀爬的目標沉木）
-          const climbingValleyIdx = (s.behavior === 'woodClimb' && s.woodTarget && s.woodTarget.kind === 'valley') ? s.woodTarget.woodIdx : -1;
-          const climbingDecorWoodId = (s.behavior === 'woodClimb' && s.woodDecorId) ? s.woodDecorId : -1;
+          // 還在游向枝幹（isMidWaterApproach）時不排除：目標流木照樣擋住，蝦會繞過樹幹，不會從背面直接穿過去
+          const attached = s.behavior === 'woodClimb' && !s.isMidWaterApproach;
+          const climbingValleyIdx = (attached && s.woodTarget && s.woodTarget.kind === 'valley') ? s.woodTarget.woodIdx : -1;
+          const climbingDecorWoodId = (attached && s.woodDecorId) ? s.woodDecorId : -1;
           const climbingCaveId = (s.behavior === 'caveHangout' && s.caveDecorId) ? s.caveDecorId : -1;
 
           for (let wIdx = 0; wIdx < _woodCapCount; wIdx++) {

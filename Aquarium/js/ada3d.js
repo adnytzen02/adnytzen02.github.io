@@ -1175,6 +1175,8 @@
 
       // 7. 智能缸套件（smarttank.js；無框裸缸時會整組隱藏）
       if (typeof this.buildSmartTank === 'function') this.buildSmartTank();
+      // 《星河花樹》：後景貼上星空星雲、加上閃爍星點（其他構圖維持原本的霧面後景）
+      if (typeof this.buildNebulaSky === 'function') this.buildNebulaSky();
     },
 
     createSunShaftTexture() {
@@ -1318,7 +1320,18 @@
       const darkRootMat = this.getDriftwoodMaterial('darkRoot');
 
       this.woodMeshes = new Map();
+      // 花樹的幾何、花冠與花瓣由 nebula.js 建立；先釋放上一次建的，避免拖曳編輯時累積
+      if (typeof this.disposeBlossomTrees === 'function') this.disposeBlossomTrees();
       state.valleyWoods.forEach((vw, vIdx) => {
+        if (vw.form === 'tree' && typeof this.buildBlossomTree === 'function') {
+          const tg = this.buildBlossomTree(vw, vIdx, waterTopY);
+          tg.position.set(vw.x, -vw.y, vw.z);
+          tg.scale.set(vw.scale, vw.scale, vw.scale);
+          tg.rotation.y = vw.rot || 0;
+          this.valleyWoodGroup.add(tg);
+          this.woodMeshes.set(vw.id, { g: tg });
+          return;
+        }
         const g = new THREE.Group();
         const dir = vw.side === 'left' ? 1 : -1;
         const sc = vw.scale;
@@ -4345,8 +4358,12 @@
         // 當 360° 自由視角繞到魚缸側面與背面時，自動淡化後景霧貼，讓玩家能從背面超白玻璃清澈透視全缸！
         const camZ = this.camera ? this.camera.position.z : 500;
         const frontVisibility = Math.max(0.05, Math.min(1.0, (camZ + 60) / 200));
-        mistBack.material.color.setHex(theme.backPanel);
-        mistBack.material.opacity = theme.backOpacity * frontVisibility;
+        if (mistBack.userData.nebula && typeof this.tintNebulaBackdrop === 'function') {
+          this.tintNebulaBackdrop(mistBack, mode, frontVisibility);
+        } else {
+          mistBack.material.color.setHex(theme.backPanel);
+          mistBack.material.opacity = theme.backOpacity * frontVisibility;
+        }
       }
 
       for (const shaft of this.sunShaftGroup.children) {
@@ -5160,6 +5177,7 @@
       }
 
       if (typeof this.updateSmartTank === 'function') this.updateSmartTank();
+      if (typeof this.updateNebula === 'function') this.updateNebula();
 
       const macroZoomAmount = Math.max(0, Math.min(1, (this.activeScale - 1.08) / 1.35));
       App.PostProcessor.render(this.renderer, this.scene, this.camera, state.dofLevel, macroZoomAmount);

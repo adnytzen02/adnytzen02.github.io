@@ -35,7 +35,7 @@
   // 舊版 HTML 沒有造景槽介面：只保留解碼功能，不綁定任何按鈕
   const hasUI = Boolean(slotSelect && newBtn && sharePanel && previewBar);
 
-  const BASE_NAME = { valley: '深山溪谷', iwagumi: '青龍石山岳', blackrock: '黑岩山谷', blank: '空白缸' };
+  const BASE_NAME = { valley: '深山溪谷', iwagumi: '青龍石山岳', blackrock: '黑岩山谷', nebula: '星河花樹', blank: '空白缸' };
   const HASH_KEY = 'scape=';
   const MAX_CODE_LEN = 150000; // 網址代碼最長字數
   const MAX_JSON_LEN = 800000; // 解壓後的資料最大位元組

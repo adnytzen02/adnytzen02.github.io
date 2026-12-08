@@ -58,6 +58,7 @@
   const presetValleyBtn = document.getElementById('presetValleyBtn');
   const presetIwagumiBtn = document.getElementById('presetIwagumiBtn');
   const presetBlackrockBtn = document.getElementById('presetBlackrockBtn');
+  const presetNebulaBtn = document.getElementById('presetNebulaBtn');
   const addSeiryuDecorBtn = document.getElementById('addSeiryuDecorBtn');
   const addCaveDecorBtn = document.getElementById('addCaveDecorBtn');
   const addRedPlantDecorBtn = document.getElementById('addRedPlantDecorBtn');
@@ -86,6 +87,7 @@
   const addStoneBtn = document.getElementById('addStoneBtn');
   const addBlackRockBtn = document.getElementById('addBlackRockBtn');
   const addHeroWoodBtn = document.getElementById('addHeroWoodBtn');
+  const addBlossomTreeBtn = document.getElementById('addBlossomTreeBtn');
   const addStemBtn = document.getElementById('addStemBtn');
   const addGrassBtn = document.getElementById('addGrassBtn');
   const doneDecorBtn = document.getElementById('doneDecorBtn');
@@ -370,7 +372,7 @@
     return state.scapeSlots.find((sl) => sl.id === state.activeSlotId) || null;
   }
   function defaultSlots() {
-    return ['valley', 'iwagumi', 'blackrock'].map((b) => ({
+    return ['valley', 'iwagumi', 'blackrock', 'nebula'].map((b) => ({
       id: makeSlotId(), name: LAYOUT_THEMES[b].shortName, base: b, snap: null
     }));
   }
@@ -1250,7 +1252,7 @@
     stem: (sp) => App.materializeStem(sp),
     grass: (sp) => App.materializeGrass(sp)
   };
-  const HARD_NAME = { stone: '主景石', lava: '火山石', black: '層理黑岩', wood: '主景流木', stem: '有莖草叢', grass: '細葉草叢' };
+  const HARD_NAME = { stone: '主景石', lava: '火山石', black: '層理黑岩', wood: '主景流木', tree: '花樹流木', stem: '有莖草叢', grass: '細葉草叢' };
   const rockName = (sp) => (sp.k === 'black' ? HARD_NAME.black : (sp.lava ? HARD_NAME.lava : HARD_NAME.stone));
   const isPlantKind = (k) => k === 'stem' || k === 'grass';
   const physKind = (k) => (isPlantKind(k) ? 'plant' : k);
@@ -1290,6 +1292,7 @@
     const sp = findSpec(state.sel.kind, state.sel.id);
     if (!sp) return '';
     if (state.sel.kind === 'rock') return rockName(sp);
+    if (state.sel.kind === 'wood' && sp.form === 'tree') return HARD_NAME.tree;
     return HARD_NAME[state.sel.kind];
   }
 
@@ -1337,7 +1340,9 @@
       else cb('rock', r.id, r.x, r.y - r.ry * 0.55, r.z, r.rx + 6, r.ry * 0.95 + 6);
     }
     for (const w of state.valleyWoods || []) {
-      cb('wood', w.id, w.x, w.y - 70 * w.scale, w.z, 70 * w.scale, 80 * w.scale);
+      // 花樹的點選範圍放在樹幹到樹冠下緣（樹冠本身很寬，不整片當把手，免得蓋住後面的東西）
+      if (w.form === 'tree') cb('wood', w.id, w.x, w.y - 110 * w.scale, w.z, 60 * w.scale, 115 * w.scale);
+      else cb('wood', w.id, w.x, w.y - 70 * w.scale, w.z, 70 * w.scale, 80 * w.scale);
     }
     for (const c of state.stemClusters || []) {
       cb('stem', c.id, c.x, App.getSubstrateY(c.x, c.z) - c.maxH * 0.5, c.z, Math.max(26, c.count * 4.2), c.maxH * 0.5);
@@ -1578,11 +1583,11 @@
     addHardscape(k, findSpec(k, state.sel.id));
   }
 
-  // 新增主景：kind = 'stone' | 'black' | 'wood' | 'stem' | 'grass'；template 給定時複製它
+  // 新增主景：kind = 'stone' | 'black' | 'wood' | 'tree' | 'stem' | 'grass'；template 給定時複製它
   function addHardscape(kind, template) {
     if (!state.scape) return;
     const sc = state.scape;
-    const specKind = kind === 'stone' || kind === 'black' ? 'rock' : kind;
+    const specKind = kind === 'stone' || kind === 'black' ? 'rock' : (kind === 'tree' ? 'wood' : kind);
     const key = HARD_SPEC_KEY[specKind];
     const limit = specKind === 'rock' ? App.MAX_HARDSCAPE_ROCKS : (specKind === 'wood' ? App.MAX_HERO_WOODS : App.MAX_PLANT_CLUSTERS);
     if (sc[key].length >= limit) {
@@ -1608,6 +1613,8 @@
           rot: 0, s: 1, seed: 20 + Math.floor(Math.random() * 200) };
       } else if (kind === 'wood') {
         sp = { id, side: Math.random() < 0.5 ? 'left' : 'right', x, z: -0.2, rot: 0, s: 0.9 };
+      } else if (kind === 'tree') {
+        sp = { id, form: 'tree', side: x < 0.5 ? 'left' : 'right', x, z: -0.15, rot: 0, s: 0.85 };
       } else if (kind === 'stem') {
         const pal = App.STEM_PALETTES[Math.floor(Math.random() * App.STEM_PALETTES.length)];
         sp = { id, x, z: -0.62, n: 11, h: 0.42, pal, s: 1 };
@@ -1623,7 +1630,7 @@
     selectObject(specKind, id);
     commitHardscapeEdit();
     SoundEngine.playPlaceDecor();
-    const nm = specKind === 'rock' ? rockName(sp) : HARD_NAME[specKind];
+    const nm = specKind === 'rock' ? rockName(sp) : HARD_NAME[sp.form === 'tree' ? 'tree' : specKind];
     App.showToast(`已放入「${nm}」：拖曳移動，旋轉、縮放、高度在下方面板調整`, 3000);
   }
 
@@ -2571,6 +2578,7 @@
     presetValleyBtn.classList.toggle('active', state.layoutStyle === 'valley');
     presetIwagumiBtn.classList.toggle('active', state.layoutStyle === 'iwagumi');
     if (presetBlackrockBtn) presetBlackrockBtn.classList.toggle('active', state.layoutStyle === 'blackrock');
+    if (presetNebulaBtn) presetNebulaBtn.classList.toggle('active', state.layoutStyle === 'nebula');
     if (presetBlankBtn) presetBlankBtn.classList.toggle('active', state.layoutStyle === 'blank');
     resetModalTitle.textContent = lt.resetTitle;
     resetModalDesc.textContent = lt.resetDesc;
@@ -3020,6 +3028,7 @@
   presetValleyBtn.addEventListener('click', () => switchLayoutStyle('valley'));
   presetIwagumiBtn.addEventListener('click', () => switchLayoutStyle('iwagumi'));
   if (presetBlackrockBtn) presetBlackrockBtn.addEventListener('click', () => switchLayoutStyle('blackrock'));
+  if (presetNebulaBtn) presetNebulaBtn.addEventListener('click', () => switchLayoutStyle('nebula'));
 
   modeDecorBtn.addEventListener('click', () => {
     if (state.mode === 'decor') {
@@ -3072,6 +3081,7 @@
   if (addStoneBtn) addStoneBtn.addEventListener('click', () => addHardscape('stone'));
   if (addBlackRockBtn) addBlackRockBtn.addEventListener('click', () => addHardscape('black'));
   if (addHeroWoodBtn) addHeroWoodBtn.addEventListener('click', () => addHardscape('wood'));
+  if (addBlossomTreeBtn) addBlossomTreeBtn.addEventListener('click', () => addHardscape('tree'));
   if (addStemBtn) addStemBtn.addEventListener('click', () => addHardscape('stem'));
   if (addGrassBtn) addGrassBtn.addEventListener('click', () => addHardscape('grass'));
   if (presetBlankBtn) presetBlankBtn.addEventListener('click', () => switchLayoutStyle('blank'));
