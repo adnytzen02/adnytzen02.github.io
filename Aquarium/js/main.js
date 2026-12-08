@@ -1876,6 +1876,39 @@
     if (pickerOpen || viewPanelOpen || settingsOpen || waterPanelOpen || dockMoreOpen || (App.MusicPlayer && App.MusicPlayer.isOpen)) closeSubPopovers();
   }
 
+  // ---------- 觀察模式的雙指捏合縮放（手機） ----------
+  const camTouches = new Map();
+  const camPinch = { active: false, dRef: 1 };
+  function camPinchGeom() {
+    const it = camTouches.values();
+    const a = it.next().value;
+    const b = it.next().value;
+    return { d: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)), mx: (a.x + b.x) * 0.5, my: (a.y + b.y) * 0.5 };
+  }
+  function beginCamPinch() {
+    // 第一指可能已經開始旋轉鏡頭：取消，不當成點擊
+    if (orbitDrag.active) {
+      if (hudCanvas.releasePointerCapture && orbitDrag.pointerId !== null) {
+        try { hudCanvas.releasePointerCapture(orbitDrag.pointerId); } catch (_) {}
+      }
+      orbitDrag.active = false;
+      orbitDrag.button = -1;
+      orbitDrag.pointerId = null;
+    }
+    camPinch.active = true;
+    camPinch.dRef = camPinchGeom().d;
+  }
+  function updateCamPinch() {
+    if (camTouches.size < 2) return;
+    const g = camPinchGeom();
+    const ratio = g.d / camPinch.dRef;
+    // 手指距離每變化約 8% 推近或拉遠一格（一格＝滾輪一格）
+    if (ratio > 1.08 || ratio < 1 / 1.08) {
+      Ada3DEngine.handleWheelZoom(ratio > 1 ? -1 : 1, g.mx, g.my);
+      camPinch.dRef = g.d;
+    }
+  }
+
   function handlePointerDown(evt) {
     wakeUI();
     SoundEngine.syncAmbience();
@@ -1964,6 +1997,16 @@
       return;
     }
 
+    // 觀察／輕觸模式下：手機雙指捏合＝鏡頭推近拉遠（和滑鼠滾輪相同）
+    if (evt.pointerType === 'touch') {
+      camTouches.set(evt.pointerId, { x: sx, y: sy });
+      if (camTouches.size === 2) {
+        beginCamPinch();
+        return;
+      }
+      if (camPinch.active || camTouches.size > 2) return;
+    }
+
     // 觀察／輕觸模式下：支援右鍵與中鍵拖曳（自由視角下右鍵／中鍵為 3D 平移；預設視角下右鍵拖曳旋轉、中鍵拖曳平移）
     if (evt.button === 2 || evt.button === 1) {
       if (evt.button === 1) evt.preventDefault();
@@ -2009,6 +2052,14 @@
   function handlePointerMove(evt) {
     wakeUI();
     const { sx, sy } = getScreenCoords(evt);
+
+    if (camTouches.has(evt.pointerId)) {
+      camTouches.set(evt.pointerId, { x: sx, y: sy });
+      if (camPinch.active) {
+        updateCamPinch();
+        return;
+      }
+    }
 
     if (orbitDrag.active) {
       const dx = sx - orbitDrag.lastX;
@@ -2094,6 +2145,14 @@
   }
 
   function handlePointerUp(evt) {
+    if (evt && camTouches.has(evt.pointerId)) {
+      camTouches.delete(evt.pointerId);
+      if (camPinch.active) {
+        if (camTouches.size < 2) camPinch.active = false;
+        if (camTouches.size === 0) saveState();
+        return;
+      }
+    }
     if (orbitDrag.active) {
       const wasLeftClick = orbitDrag.button === 0 && orbitDrag.totalMove <= 4.5;
       const movedOrbit = orbitDrag.totalMove > 4.5;
@@ -2202,6 +2261,8 @@
       state.dragHard = null;
       pinch.active = false;
       touchPts.clear();
+      camTouches.clear();
+      camPinch.active = false;
       hudCanvas.style.cursor = nextMode === 'tap' ? 'pointer' : 'default';
     }
   }

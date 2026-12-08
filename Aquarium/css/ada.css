@@ -1732,6 +1732,27 @@ body.decor-editing .eco-panel {
   .dock-view .dock-cap {
     display: block;
   }
+  /* 手機：放入蝦、視角、設定這些面板的按鈕比螢幕寬，左右滑不直覺也看不出還有東西，
+     改成多排換行全部攤開；太高時面板內可上下捲動 */
+  #shrimpPickerPanel,
+  #viewPanel,
+  #settingsPanel {
+    width: max-content;
+    max-width: calc(100% - 20px);
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 6px;
+    border-radius: 20px;
+    padding: 10px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    max-height: calc(var(--app-h, 100vh) - var(--dock-clear) - 140px);
+  }
+  #shrimpPickerPanel .popover-sep,
+  #viewPanel .popover-sep,
+  #settingsPanel .popover-sep {
+    display: none;
+  }
   /* 換水面板：數據一排、按鈕一排 */
   .floating-popover.water-panel {
     width: max-content;
