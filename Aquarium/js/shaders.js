@@ -243,7 +243,16 @@
           magFilter: THREE.LinearFilter,
           format: THREE.RGBAFormat
         };
-        this.sceneRT = new THREE.WebGLRenderTarget(rtW, rtH, rtOpts);
+        // WebGL 2 環境下啟用 WebGLMultisampleRenderTarget，確保開啟 f/2.8 散景後處理時，
+        // 網球蝦濾食扇的 alphaToCoverage 與細緻水草邊緣依然享有硬體 MSAA 多重取樣抗鋸齒！
+        const isWebGL2 = Boolean(renderer && renderer.capabilities && renderer.capabilities.isWebGL2);
+        const isMobile = Boolean(App.isMobileDevice && App.isMobileDevice());
+        if (isWebGL2 && typeof THREE.WebGLMultisampleRenderTarget === 'function') {
+          this.sceneRT = new THREE.WebGLMultisampleRenderTarget(rtW, rtH, rtOpts);
+          this.sceneRT.samples = isMobile ? 2 : 4;
+        } else {
+          this.sceneRT = new THREE.WebGLRenderTarget(rtW, rtH, rtOpts);
+        }
         this.blurRT1 = new THREE.WebGLRenderTarget(halfW, halfH, rtOpts);
         this.blurRT2 = new THREE.WebGLRenderTarget(halfW, halfH, rtOpts);
 

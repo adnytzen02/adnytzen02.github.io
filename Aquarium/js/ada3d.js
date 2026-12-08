@@ -2,6 +2,18 @@
   const App = (window.AdaAquascapeApp = window.AdaAquascapeApp || {});
   const { state, LIGHT_THEMES } = App;
 
+  // 裝置效能分級與 PixelRatio 上限保護（桌面端上限 2.0，行動端上限 1.5，降低高解析度螢幕 GPU 頻寬與顯存壓力）
+  App.isMobileDevice = function isMobileDevice() {
+    const coarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const ua = (navigator && navigator.userAgent) || '';
+    const lowMem = typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4;
+    return coarse || /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || lowMem;
+  };
+  App.getOptimalPixelRatio = function getOptimalPixelRatio() {
+    const cap = App.isMobileDevice() ? 1.5 : 2.0;
+    return Math.min(window.devicePixelRatio || 1, cap);
+  };
+
   App.Ada3DEngine = {
     enabled: false,
     scene: null,
@@ -127,8 +139,13 @@
           antialias: true,
           powerPreference: 'high-performance'
         });
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        this.renderer.setPixelRatio(App.getOptimalPixelRatio());
         this.renderer.setClearColor(0x000000, 0);
+
+        // 初始化網球蝦 GLB / Draco / KTX2 非同步載入管線（本機 file:// 自動靜默使用內建程序化模型，絕不報錯）
+        if (App.TennisAssetLoader && typeof App.TennisAssetLoader.initLoaders === 'function') {
+          App.TennisAssetLoader.initLoaders(this.renderer);
+        }
 
         // ADA Solar RGB 高演色自然三點光（強化紅色宮廷草與翠綠莫絲飽滿顯色）
         this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x485c54, 1.14);
@@ -3538,8 +3555,18 @@
       return mat;
     },
 
-    // 移除一隻蝦的模型：釋放只有牠在用的幾何與材質（其他蝦還在用的、共用快取的不動）
+    // 移除一隻蝦的模型：先停止並解除 AnimationMixer 快取，再完整釋放只有牠在用的幾何、材質與所有 PBR 貼圖通道
     disposeShrimpMesh(mesh) {
+      if (!mesh) return;
+      if (mesh.userData && mesh.userData.tennisRig && mesh.userData.tennisRig.mixer) {
+        const mx = mesh.userData.tennisRig.mixer;
+        mx.stopAllAction();
+        mx.uncacheRoot(mesh);
+      }
+      const TEX_SLOTS = [
+        'map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap',
+        'bumpMap', 'emissiveMap', 'alphaMap', 'clearcoatNormalMap', 'envMap'
+      ];
       const inUse = new Set();
       for (const [, other] of this.meshes) {
         if (other === mesh) continue;
@@ -3552,11 +3579,22 @@
       if (this.eggMatCache) this.eggMatCache.forEach((m) => keep.add(m));
       const isShared = (x) => Boolean(x && x.userData && x.userData.shared);
       mesh.traverse((o) => {
-        if (o.geometry && !inUse.has(o.geometry) && !keep.has(o.geometry) && !isShared(o.geometry)) o.geometry.dispose();
+        if (o.geometry && !inUse.has(o.geometry) && !keep.has(o.geometry) && !isShared(o.geometry)) {
+          o.geometry.dispose();
+        }
         if (o.material) {
           (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
-            if (inUse.has(m) || keep.has(m) || isShared(m)) return;
-            if (m.map && !isShared(m.map)) m.map.dispose();
+            if (!m || inUse.has(m) || keep.has(m) || isShared(m)) return;
+            for (let i = 0; i < TEX_SLOTS.length; i++) {
+              const tex = m[TEX_SLOTS[i]];
+              if (tex && tex.isTexture && !isShared(tex)) tex.dispose();
+            }
+            if (m.uniforms) {
+              Object.values(m.uniforms).forEach((u) => {
+                const val = u && u.value;
+                if (val && val.isTexture && !isShared(val)) val.dispose();
+              });
+            }
             m.dispose();
           });
         }
@@ -4244,6 +4282,7 @@
 
     resize(w, h) {
       if (!this.enabled || !this.renderer || !this.camera) return;
+      this.renderer.setPixelRatio(App.getOptimalPixelRatio());
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / Math.max(1, h);
       const fovRad = (this.camera.fov * Math.PI) / 180;
@@ -5104,6 +5143,11 @@
         }
       }
 
+      // 網球蝦 THREE.InstancedMesh 單一 Draw Call 群聚濾食批次同步（當開啟群聚模式或遠景多隻群聚時自動接手）
+      if (typeof this.syncTennisInstancedCluster === 'function') {
+        this.syncTennisInstancedCluster(simDt, alpha);
+      }
+
       if (typeof this.updateSmartTank === 'function') this.updateSmartTank();
 
       const macroZoomAmount = Math.max(0, Math.min(1, (this.activeScale - 1.08) / 1.35));
@@ -5112,8 +5156,51 @@
 
     disposeAll() {
       if (!this.enabled) return;
+      // 1. 逐一停止 AnimationMixer 並釋放所有觀賞蝦個體模型
+      for (const [, mesh] of this.meshes.entries()) {
+        if (this.scene) this.scene.remove(mesh);
+        this.disposeShrimpMesh(mesh);
+      }
+      this.meshes.clear();
+
+      // 2. 釋放網球蝦共用 PBR Atlas、InstancedMesh 群聚緩衝與 GLB/Draco/KTX2 解碼 Worker
+      if (typeof this.disposeTennisResources === 'function') {
+        this.disposeTennisResources();
+      }
+      if (App.TennisAssetLoader && typeof App.TennisAssetLoader.dispose === 'function') {
+        App.TennisAssetLoader.dispose();
+      }
+
+      // 3. 釋放場景內所有靜態／動態網格、InstancedMesh 與快取貼圖材質
+      const TEX_SLOTS = ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'emissiveMap', 'alphaMap'];
+      if (this.scene) {
+        this.scene.traverse((obj) => {
+          if (obj.geometry) obj.geometry.dispose();
+          if (obj.isInstancedMesh && typeof obj.dispose === 'function') obj.dispose();
+          if (obj.material) {
+            (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach((m) => {
+              if (!m) return;
+              for (let i = 0; i < TEX_SLOTS.length; i++) {
+                if (m[TEX_SLOTS[i]] && m[TEX_SLOTS[i]].isTexture) m[TEX_SLOTS[i]].dispose();
+              }
+              m.dispose();
+            });
+          }
+        });
+      }
+
+      this.carapaceMatCache.clear();
+      this.tailMatCache.clear();
+      this.pleopodMatCache.clear();
+      this.saddleMatCache.clear();
+      if (this.eggMatCache) this.eggMatCache.clear();
+
+      // 4. 釋放後處理 RenderTargets、渲染列表與 WebGL 上下文
       App.PostProcessor.dispose();
-      if (this.renderer) this.renderer.dispose();
+      if (this.renderer) {
+        if (this.renderer.renderLists) this.renderer.renderLists.dispose();
+        this.renderer.dispose();
+      }
       this.enabled = false;
     }
   };

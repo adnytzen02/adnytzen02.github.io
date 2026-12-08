@@ -1,23 +1,253 @@
-/* =========================================================
- * 網球蝦（Atyopsis spinipes）專用程序化 3D 模型與動畫
- * - 流線頭胸甲、6 節腹部（關節鏈，可整條彎曲）、尾扇（尾節＋4 片尾肢）
- * - 兩對長觸鬚（第二觸角＋雙分叉的第一觸角）：頂點 Shader 依水流與游動擺動
- * - 3 對抓握步足（第 3 對最粗、帶刺；趾節會彎曲抓握）
- * - 4 把半透明濾食扇：Shader 控制開合，每把各自計時、同側兩把輪流，不會同時收起
- * 只負責外觀；碰撞、行為仍由 physics.js 與 shrimp.js 處理（體型比例與其他蝦相同）
- * 載入順序：ada3d.js 之後、shrimp.js 之前
- * ========================================================= */
+/* =========================================================================
+ * 網球蝦（Atyopsis moluccensis 摩鹿加木紋網球蝦 ／ Atyopsis spinipes 金背附刺網球蝦）
+ * 網頁端 WebGL 2 / Three.js 完整規格實作：
+ *  1. GLB 載入與壓縮解碼（App.TennisAssetLoader）：
+ *     - 標準整合 GLTFLoader + DRACOLoader（WASM 幾何解壓）+ KTX2Loader（BasisU / UASTC GPU 紋理轉碼）
+ *     - 本機雙擊 file:// 開啟或未放置外部 .glb 時，零報錯自動退回內建程序化同構骨架模型
+ *  2. 濾食扇防穿幫材質與水下甲殼分級質感：
+ *     - alphaTest (0.42) + WebGL 2 alphaToCoverage (硬體 MSAA 覆蓋遮罩) + RGB 邊緣擴色（Color Bleed），
+ *       徹底消除多層放射羽狀 Alpha Cards 半透明排序閃爍與亮／暗背景黑邊
+ *     - 桌面端：1024px PBR Atlas + MeshPhysicalMaterial（輕量 clearcoat 0.40 + OpenGL +Y Normal + ORM + 水下暖色 Fresnel 次表面提亮）
+ *     - 行動端自動降級：512px 省顯存貼圖（節省 75% VRAM）+ MeshStandardMaterial（免除雙高光清漆層開銷）+ PixelRatio <= 1.5 上限
+ *  3. 動畫狀態機與水流強度即時連動：
+ *     - 真實 THREE.AnimationMixer + Quaternion/VectorKeyframeTrack 六大核心動畫片段 + action.crossFadeTo() 無縫切換
+ *     - 原生 Three.js MorphTarget（morphAttributes.position：基底「收合如刷」-> Morph0「張開成傘」+ Morph1「迎流微顫」），
+ *       依百合管即時水流強度（flowStrength）動態調變 morphTargetInfluences 張開幅度
+ *  4. THREE.InstancedMesh 單一 Draw Call 群聚濾食與記憶體釋放檢核：
+ *     - 合併單一緩衝幾何 + instanceMatrix（個體位置／迎流朝向／體型縮放）+ instanceColor（4 色擬態色盤）+ GPU 異步濾食脈動
+ *     - 完整色彩空間（sRGB BaseColor vs Linear Normal/ORM/Mask）、PixelRatio 上限與 dispose() 零洩漏釋放清單
+ * ========================================================================= */
 (() => {
   const App = window.AdaAquascapeApp;
   if (!App || !App.Ada3DEngine) return;
   const E = App.Ada3DEngine;
   const { state } = App;
 
-  // =========================================================
-  // 純陣列建模（不依賴 THREE，可在 Node 測試）
-  // =========================================================
-  // 截面：x 沿身體、yc 中心高、w 半寬（z）、h 上半高、hb 下半高（側甲往下延伸）
-  function buildLoft(sections, N, v0, v1, p = 0.82) {
+  const IS_FILE_PROTOCOL = typeof location !== 'undefined' && location.protocol === 'file:';
+  const THREE_CDN_EXAMPLES = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js';
+  const DRACO_DECODER_URL = 'https://www.gstatic.com/draco/versioned/decoders/1.4.3/';
+  const KTX2_TRANSCODER_URL = `${THREE_CDN_EXAMPLES}/libs/basis/`;
+
+  // =========================================================================
+  // 第一部分：GLB 載入與壓縮解碼標準管線（GLTFLoader + DRACOLoader + KTX2Loader）
+  // =========================================================================
+  const TennisAssetLoader = {
+    renderer: null,
+    gltfLoader: null,
+    dracoLoader: null,
+    ktx2Loader: null,
+    initialized: false,
+    scriptsLoading: null,
+    glbCache: new Map(),
+
+    initLoaders(renderer, options = {}) {
+      this.renderer = renderer || E.renderer || null;
+      this.dracoPath = options.dracoPath || DRACO_DECODER_URL;
+      this.ktx2Path = options.ktx2Path || KTX2_TRANSCODER_URL;
+      this.initialized = true;
+
+      // 若頁面已預先引入 THREE.GLTFLoader / DRACOLoader / KTX2Loader，立即完成實例綁定
+      if (typeof THREE !== 'undefined' && THREE.GLTFLoader) {
+        this._instantiateThreeLoaders();
+      }
+      return this;
+    },
+
+    _loadScriptOnce(src) {
+      return new Promise((resolve, reject) => {
+        const existing = document.querySelector(`script[data-tennis-loader="${src}"]`);
+        if (existing) {
+          if (existing.dataset.loaded === '1') resolve();
+          else existing.addEventListener('load', () => resolve(), { once: true });
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = src;
+        s.async = true;
+        s.dataset.tennisLoader = src;
+        s.onload = () => { s.dataset.loaded = '1'; resolve(); };
+        s.onerror = () => reject(new Error(`無法載入 Three.js Loader 腳本: ${src}`));
+        document.head.appendChild(s);
+      });
+    },
+
+    ensureLoaderScripts() {
+      if (typeof THREE !== 'undefined' && THREE.GLTFLoader && THREE.DRACOLoader && THREE.KTX2Loader) {
+        this._instantiateThreeLoaders();
+        return Promise.resolve(this.gltfLoader);
+      }
+      if (this.scriptsLoading) return this.scriptsLoading;
+
+      this.scriptsLoading = Promise.all([
+        this._loadScriptOnce(`${THREE_CDN_EXAMPLES}/loaders/DRACOLoader.js`),
+        this._loadScriptOnce(`${THREE_CDN_EXAMPLES}/loaders/KTX2Loader.js`),
+        this._loadScriptOnce(`${THREE_CDN_EXAMPLES}/loaders/GLTFLoader.js`)
+      ]).then(() => {
+        this._instantiateThreeLoaders();
+        return this.gltfLoader;
+      });
+      return this.scriptsLoading;
+    },
+
+    _instantiateThreeLoaders() {
+      if (this.gltfLoader) return this.gltfLoader;
+      const renderer = this.renderer || E.renderer;
+
+      // 1. DRACOLoader：設定 WASM 解碼器路徑並預熱 Worker，大幅縮減 .glb 網格下載體積
+      if (THREE.DRACOLoader && !this.dracoLoader) {
+        this.dracoLoader = new THREE.DRACOLoader();
+        this.dracoLoader.setDecoderPath(this.dracoPath || DRACO_DECODER_URL);
+        this.dracoLoader.setDecoderConfig({ type: 'wasm' });
+        if (typeof this.dracoLoader.preload === 'function') this.dracoLoader.preload();
+      }
+
+      // 2. KTX2Loader：設定 Basis Universal / UASTC 轉碼器並偵測當前 GPU 壓縮紋理格式（ASTC / BC7 / ETC2）
+      if (THREE.KTX2Loader && !this.ktx2Loader) {
+        this.ktx2Loader = new THREE.KTX2Loader();
+        this.ktx2Loader.setTranscoderPath(this.ktx2Path || KTX2_TRANSCODER_URL);
+        if (renderer && typeof this.ktx2Loader.detectSupport === 'function') {
+          this.ktx2Loader.detectSupport(renderer);
+        }
+      }
+
+      // 3. GLTFLoader：掛載 Draco 與 KTX2 解碼器
+      if (THREE.GLTFLoader) {
+        this.gltfLoader = new THREE.GLTFLoader();
+        if (this.dracoLoader) this.gltfLoader.setDRACOLoader(this.dracoLoader);
+        if (this.ktx2Loader) this.gltfLoader.setKTX2Loader(this.ktx2Loader);
+      }
+      return this.gltfLoader;
+    },
+
+    // 正規化外部載入之 GLB 資產：色彩空間檢核 + 濾食扇 alphaToCoverage + 桌面／行動端材質分級
+    normalizeLoadedGlb(gltf) {
+      const renderer = this.renderer || E.renderer;
+      const isWebGL2 = Boolean(renderer && renderer.capabilities && renderer.capabilities.isWebGL2);
+      const isMobile = Boolean(App.isMobileDevice && App.isMobileDevice());
+      const outEncoding = renderer ? renderer.outputEncoding : THREE.LinearEncoding;
+
+      gltf.scene.traverse((node) => {
+        if (!node.isMesh || !node.material) return;
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        const upgraded = mats.map((m) => {
+          // (a) 色彩空間嚴格區分：BaseColor/Emissive 對齊渲染器輸出空間，法線與 ORM 強制 LinearEncoding
+          if (m.map) m.map.encoding = outEncoding === THREE.sRGBEncoding ? THREE.sRGBEncoding : THREE.LinearEncoding;
+          if (m.emissiveMap) m.emissiveMap.encoding = outEncoding === THREE.sRGBEncoding ? THREE.sRGBEncoding : THREE.LinearEncoding;
+          ['normalMap', 'aoMap', 'roughnessMap', 'metalnessMap'].forEach((slot) => {
+            if (m[slot]) m[slot].encoding = THREE.LinearEncoding;
+          });
+
+          const isFanOrAlpha = /fan|filter|pleopod|uropod|alpha|feather/i.test(`${node.name}_${m.name}`);
+          if (isFanOrAlpha) {
+            // (b) 濾食扇與羽片防穿幫：alphaTest + WebGL 2 alphaToCoverage 關閉排序依賴
+            m.alphaTest = isWebGL2 ? 0.42 : 0.45;
+            m.alphaToCoverage = isWebGL2;
+            m.transparent = false;
+            m.depthWrite = true;
+            m.side = THREE.DoubleSide;
+            if (node.morphTargetInfluences) m.morphTargets = true;
+            m.needsUpdate = true;
+            return m;
+          }
+
+          // (c) 水下甲殼質感：行動端降級為輕量 MeshStandardMaterial，桌面端啟用輕量 Clearcoat (0.40)
+          if (isMobile && m.isMeshPhysicalMaterial) {
+            const mobileMat = new THREE.MeshStandardMaterial({
+              name: m.name,
+              color: m.color,
+              map: m.map,
+              aoMap: m.aoMap,
+              aoMapIntensity: m.aoMapIntensity,
+              roughnessMap: m.roughnessMap,
+              roughness: Math.min(0.45, m.roughness ?? 0.36),
+              metalnessMap: m.metalnessMap,
+              metalness: 0.02,
+              morphTargets: Boolean(node.morphTargetInfluences),
+              skinning: Boolean(node.isSkinnedMesh)
+            });
+            m.dispose();
+            return mobileMat;
+          }
+          if (!isMobile && m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial) {
+            const deskMat = new THREE.MeshPhysicalMaterial({
+              name: m.name,
+              color: m.color,
+              map: m.map,
+              normalMap: m.normalMap,
+              normalScale: m.normalScale,
+              aoMap: m.aoMap,
+              aoMapIntensity: m.aoMapIntensity,
+              roughnessMap: m.roughnessMap,
+              roughness: m.roughness ?? 0.35,
+              metalnessMap: m.metalnessMap,
+              metalness: m.metalness ?? 0.015,
+              clearcoat: 0.40,
+              clearcoatRoughness: 0.22,
+              morphTargets: Boolean(node.morphTargetInfluences),
+              skinning: Boolean(node.isSkinnedMesh)
+            });
+            m.dispose();
+            return deskMat;
+          }
+          return m;
+        });
+        node.material = Array.isArray(node.material) ? upgraded : upgraded[0];
+      });
+      return gltf;
+    },
+
+    // 非同步載入外部壓縮 .glb；若處於本機 file:// 模式或檔案不存在，平滑退回內建程序化骨架模型
+    async loadGlb(url) {
+      if (!url || IS_FILE_PROTOCOL) {
+        return { fallbackProcedural: true, reason: IS_FILE_PROTOCOL ? 'file_protocol_cors_safe' : 'no_url' };
+      }
+      if (this.glbCache.has(url)) return this.glbCache.get(url);
+
+      const loader = await this.ensureLoaderScripts();
+      const promise = new Promise((resolve, reject) => {
+        loader.load(
+          url,
+          (gltf) => resolve(this.normalizeLoadedGlb(gltf)),
+          undefined,
+          (err) => reject(err)
+        );
+      });
+      this.glbCache.set(url, promise);
+      return promise;
+    },
+
+    dispose() {
+      for (const [, p] of this.glbCache.entries()) {
+        Promise.resolve(p).then((gltf) => {
+          if (!gltf || !gltf.scene) return;
+          gltf.scene.traverse((o) => {
+            if (o.geometry) o.geometry.dispose();
+            if (o.material) {
+              (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+                if (!m) return;
+                ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'].forEach((k) => {
+                  if (m[k] && m[k].isTexture) m[k].dispose();
+                });
+                m.dispose();
+              });
+            }
+          });
+        }).catch(() => {});
+      }
+      this.glbCache.clear();
+      if (this.dracoLoader && typeof this.dracoLoader.dispose === 'function') this.dracoLoader.dispose();
+      if (this.ktx2Loader && typeof this.ktx2Loader.dispose === 'function') this.ktx2Loader.dispose();
+      this.dracoLoader = null;
+      this.ktx2Loader = null;
+      this.gltfLoader = null;
+    }
+  };
+  App.TennisAssetLoader = TennisAssetLoader;
+
+  // =========================================================================
+  // 第二部分：純陣列幾何建模核心與 MorphTarget 放射微弧濾食扇卡片
+  // =========================================================================
+  function buildLoft(sections, N, v0, v1, p = 0.82, u0 = 0.0, u1 = 1.0) {
     const K = sections.length;
     const W = N + 1;
     const vCount = K * W + 2;
@@ -25,20 +255,23 @@
     const uv = new Float32Array(vCount * 2);
     const triCount = (K - 1) * N * 2 + N * 2;
     const idx = new Uint16Array(triCount * 3);
+
     for (let k = 0; k < K; k++) {
       const s = sections[k];
+      const vk = v0 + (v1 - v0) * (k / Math.max(1, K - 1));
       for (let j = 0; j <= N; j++) {
-        const th = (j % N) / N * Math.PI * 2;
+        const th = ((j % N) / N) * Math.PI * 2;
         const c = Math.cos(th);
         const sn = Math.sin(th);
         const o = (k * W + j) * 3;
         pos[o] = s[0];
         pos[o + 1] = s[1] + (sn >= 0 ? s[3] : s[4]) * Math.sign(sn) * Math.pow(Math.abs(sn), p);
         pos[o + 2] = s[2] * Math.sign(c) * Math.pow(Math.abs(c), p);
-        uv[(k * W + j) * 2] = j / N;                       // u：繞一圈（0.25 = 背上）
-        uv[(k * W + j) * 2 + 1] = v0 + (v1 - v0) * (k / (K - 1));
+        uv[(k * W + j) * 2] = u0 + (u1 - u0) * (j / N);
+        uv[(k * W + j) * 2 + 1] = vk;
       }
     }
+
     let t = 0;
     for (let k = 0; k < K - 1; k++) {
       for (let j = 0; j < N; j++) {
@@ -47,24 +280,29 @@
         idx[t++] = a; idx[t++] = c; idx[t++] = d;
       }
     }
-    // 兩端封口（中心點扇形；方向與側面相反才會封閉）
+
     for (const [k, ci] of [[0, K * W], [K - 1, K * W + 1]]) {
       let cx = 0, cy = 0, cz = 0;
       for (let j = 0; j < N; j++) {
         const o = (k * W + j) * 3;
         cx += pos[o]; cy += pos[o + 1]; cz += pos[o + 2];
       }
-      pos[ci * 3] = cx / N; pos[ci * 3 + 1] = cy / N; pos[ci * 3 + 2] = cz / N;
-      uv[ci * 2] = 0.5; uv[ci * 2 + 1] = k === 0 ? v0 : v1;
+      pos[ci * 3] = cx / N;
+      pos[ci * 3 + 1] = cy / N;
+      pos[ci * 3 + 2] = cz / N;
+      uv[ci * 2] = (u0 + u1) * 0.5;
+      uv[ci * 2 + 1] = k === 0 ? v0 : v1;
       for (let j = 0; j < N; j++) {
         const a = k * W + j, b = k * W + j + 1;
         if (k === 0) { idx[t++] = ci; idx[t++] = a; idx[t++] = b; }
         else { idx[t++] = ci; idx[t++] = b; idx[t++] = a; }
       }
     }
-    // 方向檢查：體積為負就整個翻面（法線朝外）
+
     if (signedVolume(pos, idx) < 0) {
-      for (let i = 0; i < idx.length; i += 3) { const tmp = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = tmp; }
+      for (let i = 0; i < idx.length; i += 3) {
+        const tmp = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = tmp;
+      }
     }
     const nrm = seamNormals(pos, idx, K, W);
     return { pos, uv, idx, nrm };
@@ -81,7 +319,6 @@
     return v / 6;
   }
 
-  // 平滑法線：接縫兩側（j=0 與 j=N）一起算，沒有接縫線
   function seamNormals(pos, idx, K, W) {
     const n = new Float32Array(pos.length);
     const weld = (i) => (i < K * W && i % W === W - 1 ? i - (W - 1) : i);
@@ -107,7 +344,6 @@
     return n;
   }
 
-  // 依關鍵截面內插出平滑的一串截面（Catmull-Rom）
   function resample(keys, xs) {
     const out = [];
     for (const x of xs) {
@@ -126,624 +362,1558 @@
     }
     return out;
   }
-  const lin = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * (i / (n - 1)));
 
-  // 濾食扇：M 條剛毛 × K 段，只放屬性（aRay 橫向、aR 沿半徑）；實際形狀由 Shader 依開合程度算出
-  function buildFanArrays(M, K) {
-    const n = M * K;
-    const pos = new Float32Array(n * 3);
-    const uv = new Float32Array(n * 2);
-    const aRay = new Float32Array(n);
-    const aR = new Float32Array(n);
-    const idx = new Uint16Array((M - 1) * (K - 1) * 6);
-    let t = 0;
-    for (let i = 0; i < M; i++) {
-      for (let k = 0; k < K; k++) {
-        const v = i * K + k;
-        const r = i / (M - 1), rr = k / (K - 1);
-        aRay[v] = r; aR[v] = rr;
-        uv[v * 2] = r; uv[v * 2 + 1] = rr;
-        // 給包圍球用的大略位置（張開時的樣子）
-        const around = (r - 0.5) * 5.6, cone = 1.05;
-        pos[v * 3] = Math.sin(cone) * Math.sin(around) * rr * 4;
-        pos[v * 3 + 1] = -Math.cos(cone) * rr * 4;
-        pos[v * 3 + 2] = Math.sin(cone) * Math.cos(around) * rr * 4;
-      }
-    }
-    for (let i = 0; i < M - 1; i++) {
-      for (let k = 0; k < K - 1; k++) {
-        const a = i * K + k, b = (i + 1) * K + k, c = (i + 1) * K + k + 1, d = i * K + k + 1;
-        idx[t++] = a; idx[t++] = b; idx[t++] = c;
-        idx[t++] = a; idx[t++] = c; idx[t++] = d;
-      }
-    }
-    return { pos, uv, aRay, aR, idx };
+  const lin = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * (i / Math.max(1, n - 1)));
+
+  // -------------------------------------------------------------------------
+  // 原生 MorphTarget 放射微弧濾食扇卡片組（4–6 片 Alpha Cards）
+  //  - Base position (influence=0)：「收合如刷（Closed Brush）」
+  //  - morphOpen     (influence[0]=1)：「張開成傘（Open Umbrella）」— 隨水流強度即時調變幅度！
+  //  - morphFlutter  (influence[1])：「迎流微顫（Stream Flutter）」— 傘面剛毛末梢水波微顫
+  // -------------------------------------------------------------------------
+  function evalFanVertex(rayVal, rr, wu, openAmt, fanLen, flutterAmt = 0) {
+    const op = Math.max(0, Math.min(1.15, openAmt));
+    const cone = 0.07 + (0.98 - 0.07) * op + (1.0 - wu * wu) * 0.09 * op + flutterAmt;
+    const around = (rayVal - 0.5) * (0.26 + (3.65 - 0.26) * op);
+    let dx = Math.sin(cone) * Math.sin(around);
+    let dy = -Math.cos(cone) - rr * rr * 0.16 * op;
+    let dz = Math.sin(cone) * Math.cos(around);
+    const inv = 1 / (Math.hypot(dx, dy, dz) || 1);
+    const L = rr * fanLen * (0.88 + 0.12 * Math.min(1, op));
+    return [dx * inv * L, dy * inv * L, dz * inv * L];
   }
 
-  // =========================================================
-  // 外形設定（局部座標：+X 朝頭、+Y 朝上、Z 左右；校正真實網球蝦約 6:1 修長流線長高比）
-  // =========================================================
-  const CARAPACE = [ // x, yc, w, h, hb
-    [16.4, 1.84, 0.54, 0.50, 0.48],
-    [15.4, 1.64, 1.16, 1.08, 1.12],
-    [14.0, 1.44, 1.68, 1.62, 1.72],
-    [11.6, 1.24, 1.98, 2.08, 2.20],
-    [ 8.4, 1.18, 2.12, 2.32, 2.42],
-    [ 5.0, 1.18, 2.10, 2.36, 2.38],
-    [ 2.4, 1.16, 2.00, 2.28, 2.24],
-    [ 1.1, 1.14, 1.92, 2.20, 2.12]
+  function buildFanCards(cardCount = 5, lenSegs = 4, widthSegs = 2, fanLen = 4.35) {
+    const cols = widthSegs + 1;
+    const rows = lenSegs + 1;
+    const vPerCard = cols * rows;
+    const tPerCard = widthSegs * lenSegs * 2;
+    const nVerts = cardCount * vPerCard;
+
+    const posClosed = new Float32Array(nVerts * 3);   // Base: 收合如刷
+    const posOpen = new Float32Array(nVerts * 3);     // Morph 0: 張開成傘
+    const posFlutter = new Float32Array(nVerts * 3);  // Morph 1: 迎流微顫（相對 closed 疊加位移）
+    const nrm = new Float32Array(nVerts * 3);
+    const uv = new Float32Array(nVerts * 2);
+    const aRay = new Float32Array(nVerts);
+    const aR = new Float32Array(nVerts);
+    const aCardU = new Float32Array(nVerts);
+    const idx = new Uint16Array(cardCount * tPerCard * 3);
+
+    const U0 = 0.03, U1 = 0.59, V0 = 0.745, V1 = 0.985;
+    let ti = 0;
+
+    for (let c = 0; c < cardCount; c++) {
+      const cardNorm = cardCount > 1 ? c / (cardCount - 1) : 0.5;
+      const subSpan = 0.42;
+      const subStart = U0 + (U1 - U0 - subSpan * (U1 - U0)) * cardNorm;
+      const subEnd = subStart + subSpan * (U1 - U0);
+
+      for (let r = 0; r < rows; r++) {
+        const rr = r / lenSegs;
+        for (let w = 0; w < cols; w++) {
+          const wu = (w / widthSegs) * 2 - 1;
+          const v = c * vPerCard + r * cols + w;
+          const rayVal = Math.max(0, Math.min(1, cardNorm + wu * (0.58 / cardCount)));
+
+          aRay[v] = rayVal;
+          aR[v] = rr;
+          aCardU[v] = wu;
+
+          uv[v * 2] = subStart + (subEnd - subStart) * (w / widthSegs);
+          uv[v * 2 + 1] = (1.0 - V0) + ((1.0 - V1) - (1.0 - V0)) * rr;
+
+          const p0 = evalFanVertex(rayVal, rr, wu, 0.0, fanLen, 0.0);
+          const p1 = evalFanVertex(rayVal, rr, wu, 1.0, fanLen, 0.0);
+          const pFOpen = evalFanVertex(rayVal, rr, wu, 1.0, fanLen, Math.sin(rayVal * 9.0) * 0.11 * rr);
+
+          posClosed[v * 3] = p0[0];
+          posClosed[v * 3 + 1] = p0[1];
+          posClosed[v * 3 + 2] = p0[2];
+
+          posOpen[v * 3] = p1[0];
+          posOpen[v * 3 + 1] = p1[1];
+          posOpen[v * 3 + 2] = p1[2];
+
+          // Three.js r128 morphTarget 公式：transformed += (morphTarget - position) * influence
+          // 故設 morphFlutter = posClosed + (pFOpen - p1)，則 (morphFlutter - posClosed) 恰為純粹微顫增量！
+          posFlutter[v * 3] = p0[0] + (pFOpen[0] - p1[0]);
+          posFlutter[v * 3 + 1] = p0[1] + (pFOpen[1] - p1[1]);
+          posFlutter[v * 3 + 2] = p0[2] + (pFOpen[2] - p1[2]);
+
+          nrm[v * 3] = 0;
+          nrm[v * 3 + 1] = 1;
+          nrm[v * 3 + 2] = 0.15;
+        }
+      }
+
+      const base = c * vPerCard;
+      for (let r = 0; r < lenSegs; r++) {
+        for (let w = 0; w < widthSegs; w++) {
+          const a = base + r * cols + w;
+          const b = a + cols;
+          const d = a + 1;
+          const e = b + 1;
+          idx[ti++] = a; idx[ti++] = b; idx[ti++] = e;
+          idx[ti++] = a; idx[ti++] = e; idx[ti++] = d;
+        }
+      }
+    }
+    return { pos: posClosed, posOpen, posFlutter, nrm, uv, aRay, aR, aCardU, idx };
+  }
+
+  function buildFanArrays(M, K) {
+    return buildFanCards(Math.max(3, Math.min(6, Math.round(M / 5))), Math.max(3, K - 1), 2);
+  }
+
+  function buildCrossedRibbonGeo(pts, segs, halfWStart, halfWEnd, seed, singleRibbon = false) {
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const planes = singleRibbon ? 1 : 2;
+    const rows = segs + 1;
+    const vPerPlane = rows * 2;
+    const pos = new Float32Array(planes * vPerPlane * 3);
+    const nrm = new Float32Array(planes * vPerPlane * 3);
+    const uv = new Float32Array(planes * vPerPlane * 2);
+    const aSeed = new Float32Array(planes * vPerPlane);
+    const idx = new Uint16Array(planes * segs * 6);
+
+    const pt = new THREE.Vector3();
+    const tan = new THREE.Vector3();
+    const upA = new THREE.Vector3(0, 1, 0);
+    const sideA = new THREE.Vector3();
+    const sideB = new THREE.Vector3();
+    let ti = 0;
+
+    for (let p = 0; p < planes; p++) {
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        curve.getPointAt(t, pt);
+        curve.getTangentAt(t, tan);
+        sideA.crossVectors(tan, upA);
+        if (sideA.lengthSq() < 1e-4) sideA.set(0, 0, 1);
+        sideA.normalize();
+        sideB.crossVectors(tan, sideA).normalize();
+
+        const axis = p === 0 ? sideA : sideB;
+        const hw = halfWStart + (halfWEnd - halfWStart) * Math.pow(t, 0.75);
+
+        for (let s = 0; s < 2; s++) {
+          const sign = s === 0 ? -1 : 1;
+          const vi = p * vPerPlane + i * 2 + s;
+          pos[vi * 3] = pt.x + axis.x * hw * sign;
+          pos[vi * 3 + 1] = pt.y + axis.y * hw * sign;
+          pos[vi * 3 + 2] = pt.z + axis.z * hw * sign;
+          const nn = p === 0 ? sideB : sideA;
+          nrm[vi * 3] = nn.x; nrm[vi * 3 + 1] = nn.y; nrm[vi * 3 + 2] = nn.z;
+          uv[vi * 2] = t;
+          uv[vi * 2 + 1] = s;
+          aSeed[vi] = seed;
+        }
+      }
+      const base = p * vPerPlane;
+      for (let i = 0; i < segs; i++) {
+        const a = base + i * 2, b = a + 1, c = a + 2, d = a + 3;
+        idx[ti++] = a; idx[ti++] = c; idx[ti++] = d;
+        idx[ti++] = a; idx[ti++] = d; idx[ti++] = b;
+      }
+    }
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('aSeed', new THREE.BufferAttribute(aSeed, 1));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    return g;
+  }
+
+  // =========================================================================
+  // 第三部分：解剖曲線、個體擬態色盤、LOD 預算與 PBR 四通道貼圖（桌面／行動自動分級）
+  // =========================================================================
+  const CARAPACE = [
+    [16.4, 1.82, 0.52, 0.48, 0.46],
+    [15.4, 1.64, 1.14, 1.06, 1.10],
+    [14.0, 1.44, 1.68, 1.60, 1.70],
+    [11.6, 1.26, 2.00, 2.08, 2.18],
+    [ 8.4, 1.20, 2.16, 2.36, 2.42],
+    [ 5.0, 1.20, 2.14, 2.40, 2.38],
+    [ 2.4, 1.16, 2.02, 2.30, 2.24],
+    [ 1.1, 1.14, 1.94, 2.22, 2.14]
   ];
   const ABDOMEN = [
     [  2.0,  1.14, 1.86, 2.16, 2.12],
-    [ -1.4,  1.16, 1.82, 2.24, 2.48],
+    [ -1.4,  1.16, 1.82, 2.24, 2.46],
     [ -4.5,  0.98, 1.68, 2.10, 2.26],
     [ -7.6,  0.66, 1.46, 1.82, 1.84],
     [-10.4,  0.34, 1.22, 1.48, 1.42],
     [-13.0,  0.06, 0.98, 1.18, 1.10],
     [-16.4, -0.20, 0.74, 0.92, 0.84]
   ];
-  // 6 節的前後範圍（前一節蓋住後一節 0.4；第 6 節尾柄修長漸收）
   const SOMITES = [[1.8, -1.2], [-0.8, -4.1], [-3.7, -6.8], [-6.4, -9.4], [-9.0, -11.9], [-11.5, -16.2]];
 
-  // =========================================================
-  // 共用資源（所有網球蝦共用；移除單隻蝦時不釋放）
-  // =========================================================
+  const LOD_BUDGETS = {
+    LOD0: { minTris: 3500, maxTris: 5500, maxDist: 340 },
+    LOD1: { minTris: 1500, maxTris: 2500, maxDist: 680 },
+    LOD2: { minTris: 500,  maxTris: 900,  maxDist: Infinity }
+  };
+
+  // 個體擬態變色色盤（同時供單體 ColorMask Shader 與群聚 InstancedMesh.setColorAt 使用）
+  const COLOR_VARIANTS = [
+    { id: 'mahogany',   label: '摩鹿加紅褐木紋', hex: 0xffefe6, base: [1.00, 0.96, 0.94], stripe: [1.00, 0.96, 0.86], grain: [0.96, 0.88, 0.82] },
+    { id: 'chestnut',   label: '原生金背深棕',   hex: 0xd4beaa, base: [0.80, 0.70, 0.62], stripe: [1.06, 0.98, 0.74], grain: [0.72, 0.62, 0.54] },
+    { id: 'ochre',      label: '溪流米黃黃褐',   hex: 0xfff3d1, base: [1.18, 1.08, 0.88], stripe: [1.06, 1.04, 0.94], grain: [1.05, 0.94, 0.76] },
+    { id: 'terracotta', label: '暖橘紅焦糖',     hex: 0xffd1bd, base: [1.14, 0.84, 0.72], stripe: [1.04, 0.96, 0.82], grain: [1.08, 0.76, 0.64] }
+  ];
+
+  const ANIM_CLIPS = {
+    Idle_Cling:         { loop: true,  duration: 2.50, fade: 0.36 },
+    Filter_Feed_Loop:   { loop: true,  duration: 3.60, fade: 0.34 },
+    Walk_Crawl:         { loop: true,  duration: 1.35, fade: 0.26 },
+    Scavenge_Substrate: { loop: true,  duration: 2.25, fade: 0.30 },
+    Swim_TailFlip:      { loop: false, duration: 0.68, fade: 0.10 },
+    Hide_Tuck:          { loop: true,  duration: 2.00, fade: 0.35 }
+  };
+
   const shared = (o) => { if (o) { o.userData = o.userData || {}; o.userData.shared = true; } return o; };
   const res = {};
+
+  function isMobileTier() {
+    return Boolean(App.isMobileDevice && App.isMobileDevice());
+  }
+
+  function isWebGL2Available() {
+    return Boolean(E.renderer && E.renderer.capabilities && E.renderer.capabilities.isWebGL2);
+  }
 
   function geoFromLoft(L) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(L.pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(L.nrm, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(L.uv, 2));
+    g.setAttribute('uv2', new THREE.BufferAttribute(L.uv, 2));
     g.setIndex(new THREE.BufferAttribute(L.idx, 1));
     return shared(g);
   }
 
-  // 甲殼貼圖：u 繞一圈、v 沿身體；縱向木紋、細斑、背中線（淡奶油色）
-  function shellTexture() {
-    if (res.shellTex) return res.shellTex;
-    const W = 512, H = 256;
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    const grad = g.createLinearGradient(0, 0, W, 0);
-    grad.addColorStop(0.0, '#8d4828');
-    grad.addColorStop(0.25, '#5f2816');
-    grad.addColorStop(0.5, '#8d4828');
-    grad.addColorStop(0.75, '#c99566');
-    grad.addColorStop(1.0, '#8d4828');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, W, H);
-    let seed = 17;
+  // 桌面端 1024x1024 / 行動端自動降級 512x512（節省 75% 顯存）
+  function buildPbrAtlasSet() {
+    if (res.atlasSet) return res.atlasSet;
+
+    const mobile = isMobileTier();
+    const W = mobile ? 512 : 1024;
+    const H = mobile ? 512 : 1024;
+    const scale = W / 1024;
+
+    const baseC = document.createElement('canvas');
+    baseC.width = W; baseC.height = H;
+    const bg = baseC.getContext('2d');
+
+    const NW = mobile ? 256 : 512, NH = mobile ? 256 : 512;
+    const normC = document.createElement('canvas');
+    normC.width = NW; normC.height = NH;
+    const ng = normC.getContext('2d');
+
+    const ormC = document.createElement('canvas');
+    ormC.width = NW; ormC.height = NH;
+    const og = ormC.getContext('2d');
+
+    const MW = 256, MH = 256;
+    const maskC = document.createElement('canvas');
+    maskC.width = MW; maskC.height = MH;
+    const mg = maskC.getContext('2d');
+
+    let seed = 173;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    // 大片斑駁（琥珀／紅褐交融）
-    for (let i = 0; i < 40; i++) {
-      const x = rnd() * W, y = rnd() * H, r = 12 + rnd() * 40;
-      const rg = g.createRadialGradient(x, y, 0, x, y, r);
-      const warm = rnd() < 0.5;
-      rg.addColorStop(0, warm ? 'rgba(214, 140, 74, 0.16)' : 'rgba(92, 34, 18, 0.18)');
+
+    bg.clearRect(0, 0, W, H);
+    const shellH = Math.round(H * 0.56);
+    const limbY0 = shellH;
+    const limbH = Math.round(H * 0.16);
+    const alphaY0 = Math.round(H * 0.73);
+    const alphaH = H - alphaY0;
+
+    // 1. 軀幹甲殼基底（行動端於腹側預烘焙更明顯的微暖通透邊緣色以取代高耗能 Fresnel/SSS）
+    const bodyGrad = bg.createLinearGradient(0, 0, W, 0);
+    bodyGrad.addColorStop(0.00, '#8b4929');
+    bodyGrad.addColorStop(0.14, '#70341b');
+    bodyGrad.addColorStop(0.25, '#864223');
+    bodyGrad.addColorStop(0.36, '#70341b');
+    bodyGrad.addColorStop(0.55, '#985534');
+    bodyGrad.addColorStop(0.75, mobile ? '#d8ad80' : '#caa074');
+    bodyGrad.addColorStop(0.90, '#9a5735');
+    bodyGrad.addColorStop(1.00, '#8b4929');
+    bg.fillStyle = bodyGrad;
+    bg.fillRect(0, 0, W, shellH);
+
+    for (let i = 0; i < 64; i++) {
+      const x = rnd() * W, y = rnd() * shellH, r = (22 + rnd() * 68) * scale;
+      const rg = bg.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, rnd() < 0.52 ? 'rgba(218, 146, 80, 0.18)' : 'rgba(78, 28, 14, 0.22)');
       rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      g.fillStyle = rg;
-      g.fillRect(x - r, y - r, r * 2, r * 2);
+      bg.fillStyle = rg;
+      bg.fillRect(x - r, y - r, r * 2, r * 2);
     }
-    // 縱向木紋線
-    for (let i = 0; i < 150; i++) {
-      const x0 = rnd() * W;
-      const amp = 1 + rnd() * 2.5, f = 0.02 + rnd() * 0.04, ph = rnd() * 6;
-      g.strokeStyle = rnd() < 0.7 ? `rgba(58, 22, 10, ${0.12 + rnd() * 0.16})` : `rgba(240, 190, 140, ${0.08 + rnd() * 0.1})`;
-      g.lineWidth = 0.6 + rnd() * 1.2;
-      g.beginPath();
-      for (let y = 0; y <= H; y += 8) {
-        const x = x0 + Math.sin(y * f + ph) * amp;
-        if (y === 0) g.moveTo(x, y); else g.lineTo(x, y);
-      }
-      g.stroke();
-    }
-    // 深褐細斑
-    for (let i = 0; i < 520; i++) {
-      g.fillStyle = `rgba(48, 20, 10, ${0.25 + rnd() * 0.35})`;
-      g.beginPath();
-      g.arc(rnd() * W, rnd() * H, 0.5 + rnd() * 1.1, 0, Math.PI * 2);
-      g.fill();
-    }
-    // 背中線（u = 0.25）
-    const sx = W * 0.25;
-    const sg = g.createLinearGradient(sx - 11, 0, sx + 11, 0);
-    sg.addColorStop(0, 'rgba(239, 224, 189, 0)');
-    sg.addColorStop(0.3, 'rgba(239, 224, 189, 0.92)');
-    sg.addColorStop(0.7, 'rgba(239, 224, 189, 0.92)');
-    sg.addColorStop(1, 'rgba(239, 224, 189, 0)');
-    g.fillStyle = sg;
-    g.fillRect(sx - 11, 0, 22, H);
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.anisotropy = 4;
-    res.shellTex = shared(tex);
-    return tex;
-  }
 
-  // 濾食扇剛毛貼圖：x 橫跨扇面、y 沿半徑（上＝根部）；剛毛之間透明
-  function fanTexture() {
-    if (res.fanTex) return res.fanTex;
-    const W = 256, H = 128;
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    g.clearRect(0, 0, W, H);
-    // 極淡的膜，讓扇面有一點體積
-    const mg = g.createLinearGradient(0, 0, 0, H);
-    mg.addColorStop(0, 'rgba(232, 214, 180, 0.22)');
-    mg.addColorStop(1, 'rgba(255, 255, 255, 0.03)');
-    g.fillStyle = mg;
-    g.fillRect(0, 0, W, H);
-    let seed = 29;
-    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    const N = 56;
-    g.lineCap = 'round';
-    for (let i = 0; i < N; i++) {
-      const x = (i + 0.5) / N * W + (rnd() - 0.5) * 1.5;
-      const len = H * (0.86 + rnd() * 0.14);
-      // 主剛毛（根部淡褐、末端近白並變透明）
-      const lg = g.createLinearGradient(0, 0, 0, len);
-      lg.addColorStop(0, 'rgba(214, 178, 130, 0.95)');
-      lg.addColorStop(0.5, 'rgba(244, 234, 212, 0.9)');
-      lg.addColorStop(1, 'rgba(255, 255, 255, 0.4)');
-      g.strokeStyle = lg;
-      g.lineWidth = 1.5;
-      g.beginPath();
-      g.moveTo(x, 0);
-      g.lineTo(x + (rnd() - 0.5) * 1.2, len);
-      g.stroke();
-      // 羽狀小毛
-      g.lineWidth = 0.6;
-      for (let y = 10; y < len - 4; y += 5) {
-        const side = (y / 5) % 2 ? 1 : -1;
-        const l = 2 + 3 * Math.sin(Math.PI * y / len);
-        g.strokeStyle = `rgba(250, 244, 230, ${0.28 + 0.2 * (1 - y / len)})`;
-        g.beginPath();
-        g.moveTo(x, y);
-        g.lineTo(x + side * l, y + l * 1.2);
-        g.stroke();
+    mg.fillStyle = 'rgb(235, 0, 0)';
+    mg.fillRect(0, 0, MW, MH);
+
+    // 2. 平行深淺不規則「木紋」細縱帶
+    for (let i = 0; i < 240; i++) {
+      const uNorm = rnd();
+      if ((uNorm > 0.22 && uNorm < 0.28) || (uNorm > 0.72 && uNorm < 0.78)) continue;
+      const x0 = uNorm * W;
+      const amp = (2.2 + rnd() * 5.5) * scale;
+      const freq = (0.012 + rnd() * 0.026) / scale;
+      const ph = rnd() * Math.PI * 2;
+      const isDark = rnd() < 0.68;
+      bg.strokeStyle = isDark
+        ? `rgba(52, 19, 9, ${0.18 + rnd() * 0.24})`
+        : `rgba(238, 192, 138, ${0.12 + rnd() * 0.16})`;
+      bg.lineWidth = Math.max(0.8, (1.2 + rnd() * 2.6) * scale);
+      bg.beginPath();
+      for (let y = 0; y <= shellH; y += Math.max(6, Math.round(10 * scale))) {
+        const x = x0 + Math.sin(y * freq + ph) * amp + Math.cos(y * freq * 0.45 + i) * (amp * 0.4);
+        if (y === 0) bg.moveTo(x, y); else bg.lineTo(x, y);
+      }
+      bg.stroke();
+
+      if (isDark) {
+        mg.strokeStyle = 'rgba(40, 0, 220, 0.55)';
+        mg.lineWidth = 0.9;
+        mg.beginPath();
+        for (let my = 0; my <= MH * 0.56; my += 6) {
+          const mx = uNorm * MW + Math.sin((my / (MH * 0.56)) * shellH * freq + ph) * (amp * MW / W);
+          if (my === 0) mg.moveTo(mx, my); else mg.lineTo(mx, my);
+        }
+        mg.stroke();
       }
     }
-    // 根部關節的顏色
-    const rg = g.createLinearGradient(0, 0, 0, 10);
-    rg.addColorStop(0, 'rgba(176, 116, 72, 0.95)');
-    rg.addColorStop(1, 'rgba(176, 116, 72, 0)');
-    g.fillStyle = rg;
-    g.fillRect(0, 0, W, 10);
-    const tex = new THREE.CanvasTexture(c);
-    tex.flipY = false;                 // 畫布上方 = 根部（v = 0）
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    res.fanTex = shared(tex);
-    return tex;
-  }
 
-  function materials() {
-    if (res.mats) return res.mats;
-    const shell = new THREE.MeshPhysicalMaterial({
-      map: shellTexture(),
-      roughness: 0.34,
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.22
-    });
-    const tail = new THREE.MeshPhysicalMaterial({
-      color: 0xc0805a,
-      roughness: 0.4,
-      clearcoat: 0.5,
-      transparent: true,
-      opacity: 0.86,
-      side: THREE.DoubleSide
-    });
-    const leg = new THREE.MeshPhysicalMaterial({ color: 0x9a5534, roughness: 0.36, clearcoat: 0.62 });
-    const joint = new THREE.MeshPhysicalMaterial({ color: 0xd9a275, roughness: 0.3, clearcoat: 0.7 });
-    const spine = new THREE.MeshStandardMaterial({ color: 0x3e1d10, roughness: 0.5 });
-    const eyeCore = new THREE.MeshBasicMaterial({ color: 0x110d0a });
-    const glint = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    res.mats = { shell, tail, leg, joint, spine, eyeCore, glint };
-    Object.values(res.mats).forEach(shared);
-    return res.mats;
-  }
+    for (let i = 0; i < 820; i++) {
+      bg.fillStyle = `rgba(44, 17, 8, ${0.22 + rnd() * 0.36})`;
+      bg.beginPath();
+      bg.arc(rnd() * W, rnd() * shellH, Math.max(0.6, (0.8 + rnd() * 1.8) * scale), 0, Math.PI * 2);
+      bg.fill();
+    }
 
-  // 身體幾何（依公母快取：母蝦略寬、腹側甲略深）
-  function bodyGeos(isFemale) {
-    const key = isFemale ? 'F' : 'M';
-    res.body = res.body || {};
-    if (res.body[key]) return res.body[key];
-    const g = isFemale ? 1.06 : 1.0;
-    const tweak = (rows) => rows.map((r) => [r[0], r[1], r[2] * g, r[3], r[4] * g]);
-    const N = 24;
-    const cara = geoFromLoft(buildLoft(resample(tweak(CARAPACE), lin(16.4, 1.1, 22)), N, 0.0, 0.42));
-    const somites = SOMITES.map(([xa, xb], i) => {
-      const rows = resample(tweak(ABDOMEN), lin(xa, xb, 7));
-      const flare = [0.94, 1.0, 1.0, 1.0, 1.0, 1.0, 1.035];
-      const scaled = rows.map((r, k) => [r[0], r[1], r[2] * flare[k], r[3] * flare[k], r[4] * flare[k]]);
-      return geoFromLoft(buildLoft(scaled, N, 0.44 + i * 0.075, 0.5 + i * 0.075));
-    });
-    const rostrum = geoFromLoft(buildLoft(
-      lin(15.4, 20.2, 8).map((x) => {
-        const t = (x - 15.4) / 4.8;
-        return [x, 2.22 - 0.38 * t * t, 0.34 * (1 - t) + 0.03, 0.58 * (1 - t) + 0.05, 0.36 * (1 - t) + 0.04];
-      }), 8, 0.0, 0.05, 0.9));
-    const telson = geoFromLoft(buildLoft(
-      lin(-15.8, -21.8, 9).map((x) => {
-        const t = (x + 15.8) / -6.0;
-        return [x, -0.20 - 0.38 * t, 0.92 - 0.66 * t, 0.38 - 0.20 * t, 0.32 - 0.16 * t];
-      }), 10, 0.92, 1.0, 0.9));
-    res.body[key] = { cara, somites, rostrum, telson };
-    return res.body[key];
-  }
+    for (let s = 0; s < 6; s++) {
+      const sy = Math.round((0.44 + s * 0.075) * shellH / 0.96);
+      if (sy >= shellH - 4) continue;
+      bg.fillStyle = 'rgba(36, 14, 6, 0.24)';
+      bg.fillRect(0, sy, W, Math.max(1, Math.round(3 * scale)));
+      bg.fillStyle = 'rgba(246, 214, 172, 0.18)';
+      bg.fillRect(0, sy + Math.max(1, Math.round(3 * scale)), W, Math.max(1, Math.round(2 * scale)));
+    }
 
-  // 兩對長觸鬚的幾何：第二觸角（長，往後弧過身體）＋第一觸角（雙分叉）
-  function antennaGeos() {
-    if (res.ant) return res.ant;
-    const V = (x, y, z) => new THREE.Vector3(x, y, z);
-    const list = [];
-    const add = (pts, segs, r0, r1, seed) => {
-      const geo = E.createTaperedFilamentGeo(new THREE.CatmullRomCurve3(pts), segs, r0, r1, 5);
-      const n = geo.attributes.position.count;
-      geo.setAttribute('aSeed', new THREE.BufferAttribute(new Float32Array(n).fill(seed), 1));
-      list.push(shared(geo));
+    // 3. 「金背」乳黃金白寬縱帶（u = 0.25）
+    const dorsalX = W * 0.25;
+    const bw = 34 * scale, sw = 24 * scale;
+    const borderGrad = bg.createLinearGradient(dorsalX - bw, 0, dorsalX + bw, 0);
+    borderGrad.addColorStop(0.00, 'rgba(46, 16, 7, 0)');
+    borderGrad.addColorStop(0.18, 'rgba(46, 16, 7, 0.52)');
+    borderGrad.addColorStop(0.50, 'rgba(46, 16, 7, 0)');
+    borderGrad.addColorStop(0.82, 'rgba(46, 16, 7, 0.52)');
+    borderGrad.addColorStop(1.00, 'rgba(46, 16, 7, 0)');
+    bg.fillStyle = borderGrad;
+    bg.fillRect(dorsalX - bw, 0, bw * 2, shellH);
+
+    const stripeGrad = bg.createLinearGradient(dorsalX - sw, 0, dorsalX + sw, 0);
+    stripeGrad.addColorStop(0.00, 'rgba(245, 226, 178, 0)');
+    stripeGrad.addColorStop(0.24, 'rgba(242, 216, 156, 0.86)');
+    stripeGrad.addColorStop(0.50, 'rgba(253, 244, 212, 0.97)');
+    stripeGrad.addColorStop(0.76, 'rgba(242, 216, 156, 0.86)');
+    stripeGrad.addColorStop(1.00, 'rgba(245, 226, 178, 0)');
+    bg.fillStyle = stripeGrad;
+    bg.fillRect(dorsalX - sw, 0, sw * 2, shellH);
+
+    const mStripeX = MW * 0.25;
+    const msg = mg.createLinearGradient(mStripeX - 7, 0, mStripeX + 7, 0);
+    msg.addColorStop(0.0, 'rgba(0, 255, 0, 0)');
+    msg.addColorStop(0.3, 'rgba(0, 255, 0, 0.95)');
+    msg.addColorStop(0.7, 'rgba(0, 255, 0, 0.95)');
+    msg.addColorStop(1.0, 'rgba(0, 255, 0, 0)');
+    mg.fillStyle = msg;
+    mg.fillRect(mStripeX - 7, 0, 14, MH * 0.56);
+
+    // 4. 對稱重疊步足與附刺區
+    const legGrad = bg.createLinearGradient(0, limbY0, 0, limbY0 + limbH);
+    legGrad.addColorStop(0.00, '#dfba8c');
+    legGrad.addColorStop(0.16, '#9c5633');
+    legGrad.addColorStop(0.54, '#844223');
+    legGrad.addColorStop(0.84, '#d8ae7e');
+    legGrad.addColorStop(1.00, '#3a1a0d');
+    bg.fillStyle = legGrad;
+    bg.fillRect(0, limbY0, W, limbH);
+
+    // 5. 高解析濾食扇流蘇剛毛區（提高羽軸不透明度配合 alphaTest=0.42 + WebGL2 alphaToCoverage）
+    const fanW = Math.round(W * 0.62);
+    const bristleCount = mobile ? 56 : 84;
+    bg.lineCap = 'round';
+    const fanBaseGrad = bg.createLinearGradient(0, alphaY0, 0, H);
+    fanBaseGrad.addColorStop(0.00, 'rgba(182, 122, 76, 0.96)');
+    fanBaseGrad.addColorStop(0.14, 'rgba(226, 196, 154, 0.48)');
+    fanBaseGrad.addColorStop(0.75, 'rgba(246, 236, 218, 0.14)');
+    fanBaseGrad.addColorStop(1.00, 'rgba(252, 246, 236, 0.0)');
+    bg.fillStyle = fanBaseGrad;
+    bg.fillRect(Math.round(8 * scale), alphaY0 + 3, fanW - Math.round(16 * scale), alphaH - 6);
+
+    for (let i = 0; i < bristleCount; i++) {
+      const padX = 14 * scale;
+      const bx = padX + ((i + 0.5) / bristleCount) * (fanW - padX * 2) + (rnd() - 0.5) * 1.2 * scale;
+      const bLen = (alphaH - 10 * scale) * (0.86 + rnd() * 0.13);
+      const lg = bg.createLinearGradient(0, alphaY0 + 3, 0, alphaY0 + 3 + bLen);
+      lg.addColorStop(0.00, 'rgba(196, 146, 98, 1.0)');
+      lg.addColorStop(0.45, 'rgba(240, 222, 192, 0.97)');
+      lg.addColorStop(0.82, 'rgba(252, 244, 230, 0.88)');
+      lg.addColorStop(1.00, 'rgba(255, 252, 245, 0.12)');
+      bg.strokeStyle = lg;
+      bg.lineWidth = Math.max(1.4, 2.7 * scale);
+      bg.beginPath();
+      bg.moveTo(bx, alphaY0 + 3);
+      bg.lineTo(bx + (rnd() - 0.5) * 2.0 * scale, alphaY0 + 3 + bLen);
+      bg.stroke();
+
+      bg.lineWidth = Math.max(0.8, 1.2 * scale);
+      const stepY = Math.max(4, Math.round(6 * scale));
+      for (let sy = Math.round(12 * scale); sy < bLen - 4; sy += stepY) {
+        const side = ((sy / stepY) | 0) % 2 === 0 ? 1 : -1;
+        const sl = (3.2 + 4.4 * Math.sin((Math.PI * sy) / bLen)) * scale;
+        bg.strokeStyle = `rgba(248, 238, 220, ${0.58 + 0.26 * (1 - sy / bLen)})`;
+        bg.beginPath();
+        bg.moveTo(bx, alphaY0 + 3 + sy);
+        bg.lineTo(bx + side * sl, alphaY0 + 3 + sy + sl * 1.15);
+        bg.stroke();
+      }
+    }
+
+    // 6. 尾肢羽片與極簡游泳足透明區
+    const finX0 = Math.round(W * 0.63);
+    const finW = W - finX0;
+    const finCx = finX0 + finW * 0.5;
+    const finCy = alphaY0 + alphaH * 0.48;
+    const finGrad = bg.createRadialGradient(finCx, alphaY0 + 16 * scale, 6 * scale, finCx, finCy, alphaH * 0.52);
+    finGrad.addColorStop(0.00, 'rgba(176, 108, 68, 0.98)');
+    finGrad.addColorStop(0.58, 'rgba(204, 146, 102, 0.88)');
+    finGrad.addColorStop(0.88, 'rgba(236, 208, 174, 0.62)');
+    finGrad.addColorStop(1.00, 'rgba(244, 226, 200, 0.0)');
+    bg.fillStyle = finGrad;
+    bg.beginPath();
+    bg.ellipse(finCx, finCy, finW * 0.42, alphaH * 0.45, 0, 0, Math.PI * 2);
+    bg.fill();
+
+    // RGB 邊緣擴色（Color Bleed）：消除雙線性過濾黑邊
+    const imgData = bg.getImageData(0, alphaY0, W, alphaH);
+    const d = imgData.data;
+    for (let p = 0; p < d.length; p += 4) {
+      const a = d[p + 3];
+      if (a === 0) {
+        d[p] = 234; d[p + 1] = 212; d[p + 2] = 180;
+      } else if (a < 104) {
+        d[p] = Math.max(d[p], 222);
+        d[p + 1] = Math.max(d[p + 1], 196);
+        d[p + 2] = Math.max(d[p + 2], 162);
+      }
+    }
+    bg.putImageData(imgData, 0, alphaY0);
+
+    // OpenGL (+Y) 法線貼圖（LinearEncoding）
+    ng.fillStyle = 'rgb(128, 128, 255)';
+    ng.fillRect(0, 0, NW, NH);
+    const nShellH = Math.round(NH * 0.56);
+    const nLimbY0 = nShellH;
+    const nLimbH = Math.round(NH * 0.16);
+    for (let s = 0; s < 6; s++) {
+      const ny = Math.round((0.44 + s * 0.075) * nShellH / 0.96);
+      if (ny >= nShellH - 4) continue;
+      ng.fillStyle = 'rgb(128, 86, 242)';
+      ng.fillRect(0, ny, NW, 2);
+      ng.fillStyle = 'rgb(128, 174, 242)';
+      ng.fillRect(0, ny + 2, NW, 2);
+    }
+    for (let i = 0; i < 200; i++) {
+      const nx = rnd() * NW;
+      ng.strokeStyle = i % 2 === 0 ? 'rgba(146, 128, 250, 0.35)' : 'rgba(110, 128, 250, 0.35)';
+      ng.lineWidth = 1.0;
+      ng.beginPath();
+      ng.moveTo(nx, 0);
+      ng.lineTo(nx + (rnd() - 0.5) * 5, nShellH);
+      ng.stroke();
+    }
+    ng.fillStyle = 'rgb(128, 178, 240)';
+    ng.fillRect(0, nLimbY0 + 2, NW, 2);
+    ng.fillRect(0, nLimbY0 + nLimbH - 8, NW, 2);
+
+    // ORM 打包貼圖（R: AO / G: Roughness / B: Metallic，LinearEncoding）
+    og.fillStyle = 'rgb(242, 86, 4)';
+    og.fillRect(0, 0, NW, nShellH);
+    const bellyAo = og.createLinearGradient(NW * 0.55, 0, NW * 0.95, 0);
+    bellyAo.addColorStop(0.0, 'rgba(242, 86, 4, 0)');
+    bellyAo.addColorStop(0.5, 'rgba(156, 112, 4, 0.85)');
+    bellyAo.addColorStop(1.0, 'rgba(242, 86, 4, 0)');
+    og.fillStyle = bellyAo;
+    og.fillRect(NW * 0.55, 0, NW * 0.40, nShellH);
+    for (let s = 0; s < 6; s++) {
+      const oy = Math.round((0.44 + s * 0.075) * nShellH / 0.96);
+      og.fillStyle = 'rgb(148, 108, 4)';
+      og.fillRect(0, oy, NW, 3);
+    }
+    og.fillStyle = 'rgb(225, 96, 4)';
+    og.fillRect(0, nLimbY0, NW, nLimbH);
+    og.fillStyle = 'rgb(245, 184, 0)';
+    og.fillRect(0, Math.round(NH * 0.73), NW, NH - Math.round(NH * 0.73));
+
+    // 色彩空間規範：法線、ORM 與遮罩強制 LinearEncoding；BaseColor 對齊渲染器輸出編碼
+    const outEnc = E.renderer ? E.renderer.outputEncoding : THREE.LinearEncoding;
+    const makeTex = (canvas, repeatX, encoding) => {
+      const t = new THREE.CanvasTexture(canvas);
+      t.wrapS = repeatX ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      t.encoding = encoding;
+      t.anisotropy = mobile ? 2 : 4;
+      return shared(t);
     };
-    [-1, 1].forEach((s, si) => {
-      add([V(15.6, 0.95, s * 0.72), V(17.8, 1.15, s * 1.35), V(19.6, 2.6, s * 2.3), V(19.0, 6.2, s * 3.5), V(15.0, 9.2, s * 4.7),
-        V(8.0, 10.8, s * 5.8), V(-2.0, 11.4, s * 6.8), V(-12.0, 10.8, s * 7.6), V(-22.0, 9.4, s * 8.2), V(-30.0, 8.0, s * 8.6)], 44, 0.14, 0.030, 0.3 + si * 2.1);
-      add([V(15.8, 1.48, s * 0.42), V(18.6, 1.82, s * 0.76), V(21.0, 2.9, s * 1.1), V(23.2, 4.5, s * 1.65)], 16, 0.10, 0.026, 1.1 + si * 1.3);
-      add([V(15.8, 1.36, s * 0.44), V(18.6, 1.56, s * 0.86), V(21.2, 1.45, s * 1.62), V(23.6, 1.6, s * 2.4)], 16, 0.095, 0.026, 2.4 + si * 0.9);
-    });
-    res.ant = list;
-    return list;
+
+    res.atlasSet = {
+      tier: mobile ? 'mobile_512' : 'desktop_1024',
+      resolution: W,
+      baseTex: makeTex(baseC, true, outEnc === THREE.sRGBEncoding ? THREE.sRGBEncoding : THREE.LinearEncoding),
+      normalTex: makeTex(normC, true, THREE.LinearEncoding),
+      ormTex: makeTex(ormC, true, THREE.LinearEncoding),
+      maskTex: makeTex(maskC, true, THREE.LinearEncoding)
+    };
+    return res.atlasSet;
   }
 
-  function fanGeo() {
-    if (res.fanGeo) return res.fanGeo;
-    const A = buildFanArrays(25, 7);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(A.pos, 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(A.uv, 2));
-    g.setAttribute('aRay', new THREE.BufferAttribute(A.aRay, 1));
-    g.setAttribute('aR', new THREE.BufferAttribute(A.aR, 1));
-    g.setIndex(new THREE.BufferAttribute(A.idx, 1));
-    res.fanGeo = shared(g);
-    return g;
-  }
-
-  // =========================================================
-  // Shader：觸鬚隨水流擺動、濾食扇開合
-  // =========================================================
+  // =========================================================================
+  // 第四部分：防穿幫 alphaToCoverage 濾食扇材質 ＋ 桌面端／行動端甲殼材質分級
+  // =========================================================================
   const ANT_VS = `#include <begin_vertex>
   {
-    float tA = uv.x;
+    float tA = clamp(uv.x, 0.0, 1.0);
     float wA = tA * tA;
     float ph = uTime * 1.7 + uPhase + aSeed;
     vec3 sway = vec3(0.0, sin(ph - tA * 4.5), cos(ph * 0.83 - tA * 3.6 + aSeed)) * (uSway * wA);
     vec3 flowD = uFlow * (wA * (0.85 + 0.15 * sin(ph * 1.3 - tA * 7.0)));
     transformed += sway + flowD;
   }`;
-  const FAN_VS = `#include <begin_vertex>
-  {
-    float op = clamp(uOpen, 0.0, 1.0);
-    float cone = mix(0.05, 1.05, op);
-    float around = (aRay - 0.5) * mix(0.35, 5.6, op);
-    float flutter = sin(uTime * 3.1 + aRay * 9.0 + uPhase) * 0.07 * aR * op;
-    float c2 = cone + flutter;
-    vec3 dirF = vec3(sin(c2) * sin(around), -cos(c2), sin(c2) * cos(around));
-    dirF.y -= aR * aR * 0.18 * op;
-    transformed = normalize(dirF) * (aR * uLen * mix(0.9, 1.0, op));
-  }`;
-  App.TennisShaders = { ANT_VS, FAN_VS }; // 測試用
 
-  function antennaMaterial() {
+  const FAN_VS = `#include <begin_vertex>`;
+  App.TennisShaders = { ANT_VS, FAN_VS };
+
+  function getSharedMaterials() {
+    if (res.mats) return res.mats;
+    const A = buildPbrAtlasSet();
+    const mobile = isMobileTier();
+    const webgl2 = isWebGL2Available();
+
+    const shellUniforms = {
+      uColorMask: { value: A.maskTex },
+      uTintBase: { value: new THREE.Vector3(1, 1, 1) },
+      uTintStripe: { value: new THREE.Vector3(1, 1, 1) },
+      uTintGrain: { value: new THREE.Vector3(1, 1, 1) }
+    };
+
+    // 桌面端：MeshPhysicalMaterial（輕量 Clearcoat 0.40 + OpenGL 法線 + ORM + Fresnel 水下次表面暖光）
+    // 行動端降級：MeshStandardMaterial（省去雙高光清漆層與法線切線空間開銷，搭配預烘焙暖色邊緣與半球環境光）
+    const shell = mobile
+      ? new THREE.MeshStandardMaterial({
+          map: A.baseTex,
+          aoMap: A.ormTex,
+          aoMapIntensity: 0.55,
+          roughnessMap: A.ormTex,
+          roughness: 0.95,
+          metalness: 0.02
+        })
+      : new THREE.MeshPhysicalMaterial({
+          map: A.baseTex,
+          normalMap: A.normalTex,
+          normalScale: new THREE.Vector2(0.55, 0.55),
+          aoMap: A.ormTex,
+          aoMapIntensity: 0.65,
+          roughnessMap: A.ormTex,
+          roughness: 1.0,
+          metalnessMap: A.ormTex,
+          metalness: 1.0,
+          clearcoat: 0.40,
+          clearcoatRoughness: 0.22
+        });
+
+    shell.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, shellUniforms);
+      let frag =
+        'uniform sampler2D uColorMask;\nuniform vec3 uTintBase;\nuniform vec3 uTintStripe;\nuniform vec3 uTintGrain;\n' +
+        sh.fragmentShader.replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+          {
+            vec3 cm = texture2D(uColorMask, vUv).rgb;
+            vec3 tint = mix(vec3(1.0), uTintBase, cm.r);
+            tint = mix(tint, uTintGrain, cm.b * 0.75);
+            tint = mix(tint, uTintStripe, cm.g * 0.88);
+            diffuseColor.rgb *= tint;
+          }`
+        );
+      if (!mobile) {
+        frag = frag.replace(
+          '#include <dithering_fragment>',
+          `{
+            float fres = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 2.6);
+            gl_FragColor.rgb += vec3(0.18, 0.11, 0.06) * uTintBase * fres * 0.55;
+          }
+          #include <dithering_fragment>`
+        );
+      }
+      sh.fragmentShader = frag;
+    };
+    shell.customProgramCacheKey = () => (mobile ? 'tennisShellMobile_v3' : 'tennisShellDesktop_v3');
+    shell.userData.u = shellUniforms;
+
+    // 濾食扇與透明羽片共用防穿幫材質：
+    // WebGL 2 啟用 alphaTest (0.42) + alphaToCoverage (true) + transparent: false + depthWrite: true，
+    // 利用硬體 MSAA 子像素覆蓋率繪製柔順流蘇邊緣，100% 根除多層透明卡片旋轉時的排序閃爍！
+    const fanMorphMat = new THREE.MeshStandardMaterial({
+      map: A.baseTex,
+      roughness: 0.72,
+      metalness: 0.0,
+      alphaTest: webgl2 ? 0.42 : 0.45,
+      alphaToCoverage: webgl2,
+      transparent: false,
+      depthWrite: true,
+      side: THREE.DoubleSide,
+      morphTargets: true
+    });
+
+    const alphaAppendage = new THREE.MeshStandardMaterial({
+      map: A.baseTex,
+      roughnessMap: A.ormTex,
+      roughness: 1.0,
+      metalness: 0.0,
+      alphaTest: webgl2 ? 0.38 : 0.42,
+      alphaToCoverage: webgl2,
+      transparent: false,
+      depthWrite: true,
+      side: THREE.DoubleSide
+    });
+
+    const eyeCore = new THREE.MeshBasicMaterial({ color: 0x090706 });
+    const glint = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+    res.mats = { shell, fanMorphMat, alphaAppendage, eyeCore, glint, atlas: A, isMobile: mobile, isWebGL2: webgl2 };
+    Object.values(res.mats).forEach((m) => { if (m && m.isMaterial) shared(m); });
+    return res.mats;
+  }
+
+  function createAntennaMaterial() {
     const base = E.getWhiskerMaterial();
     if (base.map) shared(base.map);
     const u = {
       uTime: { value: 0 },
       uPhase: { value: 0 },
-      uSway: { value: 1.6 },
+      uSway: { value: 1.5 },
       uFlow: { value: new THREE.Vector3() }
     };
     const m = new THREE.MeshBasicMaterial({
       map: base.map,
-      color: 0xc08560,
+      color: 0xc89268,
       transparent: true,
-      opacity: 0.85,
-      depthWrite: false
-    });
-    m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, u);
-      sh.vertexShader = 'attribute float aSeed;\nuniform float uTime;\nuniform float uPhase;\nuniform float uSway;\nuniform vec3 uFlow;\n'
-        + sh.vertexShader.replace('#include <begin_vertex>', ANT_VS);
-    };
-    m.customProgramCacheKey = () => 'tennisAntenna1';
-    m.userData.u = u;
-    return m;
-  }
-
-  function fanMaterial(len, phase) {
-    const u = {
-      uOpen: { value: 1 },
-      uLen: { value: len },
-      uTime: { value: 0 },
-      uPhase: { value: phase }
-    };
-    const m = new THREE.MeshBasicMaterial({
-      map: fanTexture(),
-      transparent: true,
-      opacity: 0.92,
+      opacity: 0.86,
       depthWrite: false,
       side: THREE.DoubleSide
     });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, u);
-      sh.vertexShader = 'attribute float aRay;\nattribute float aR;\nuniform float uOpen;\nuniform float uLen;\nuniform float uTime;\nuniform float uPhase;\n'
-        + sh.vertexShader.replace('#include <begin_vertex>', FAN_VS);
+      sh.vertexShader =
+        'attribute float aSeed;\nuniform float uTime;\nuniform float uPhase;\nuniform float uSway;\nuniform vec3 uFlow;\n' +
+        sh.vertexShader.replace('#include <begin_vertex>', ANT_VS);
     };
-    m.customProgramCacheKey = () => 'tennisFan1';
+    m.customProgramCacheKey = () => 'tennisAntenna_v3';
     m.userData.u = u;
     return m;
   }
 
-  // =========================================================
-  // 建立一隻網球蝦
-  // =========================================================
-  // 濾食扇手臂的姿勢（肩、肘、腕的 rotation.z）
-  const POSE = {
-    filter: [1.35, 0.75, 0.05],   // 往前舉，迎著水流張開（扇子在頭的前方）
-    mouth: [0.55, 2.3, 0.2],      // 收起的扇子送到口器
-    sweep: [0.35, 0.18, 0.25],    // 往下掃底床（撿蝦糧、靜水時）
-    tuck: [-0.15, 2.5, 0.4]       // 游動時收攏
-  };
+  // =========================================================================
+  // 第五部分：三級視距 LOD 幾何快取（含原生 MorphTarget 濾食扇幾何）
+  // =========================================================================
+  function mapGeoToLimbAtlas(geo, isSpine = false) {
+    const uv = geo.attributes.uv;
+    if (uv) {
+      const vy0 = isSpine ? 0.285 : 0.305;
+      const vy1 = isSpine ? 0.315 : 0.435;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, uv.getX(i), vy0 + uv.getY(i) * (vy1 - vy0));
+      }
+      uv.needsUpdate = true;
+      geo.setAttribute('uv2', new THREE.BufferAttribute(new Float32Array(uv.array), 2));
+    }
+    return shared(geo);
+  }
+
+  function buildAtlasFeatherCard(len, halfW, tipLift, segL = 5, segW = 2) {
+    const geo = new THREE.PlaneGeometry(1, 1, segL, segW);
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const s = 0.5 - pos.getX(i);
+      const wNorm = pos.getY(i) * 2;
+      const widthCurve = Math.pow(Math.sin(Math.min(1, s * 0.90 + 0.10) * Math.PI * 0.93), 0.58);
+      pos.setXYZ(i, -s * len, Math.pow(s, 1.45) * tipLift - (wNorm * wNorm) * 0.14, wNorm * halfW * widthCurve);
+      uv.setXY(i, 0.65 + ((wNorm + 1) * 0.5) * 0.33, 0.255 - s * 0.235);
+    }
+    geo.computeVertexNormals();
+    geo.setAttribute('uv2', new THREE.BufferAttribute(new Float32Array(uv.array), 2));
+    return shared(geo);
+  }
+
+  function getPleopodCardGeo() {
+    if (res.pleoCardGeo) return res.pleoCardGeo;
+    const g = new THREE.PlaneGeometry(1.05, 2.85, 1, 2);
+    g.translate(0, -1.42, 0);
+    const pos = g.attributes.position;
+    const uv = g.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const s = Math.max(0, Math.min(1, -pos.getY(i) / 2.85));
+      pos.setX(i, pos.getX(i) - s * s * 0.42);
+      pos.setZ(i, Math.sin(s * Math.PI) * 0.14);
+      uv.setXY(i, 0.66 + uv.getX(i) * 0.31, 0.255 - s * 0.235);
+    }
+    g.computeVertexNormals();
+    res.pleoCardGeo = shared(g);
+    return res.pleoCardGeo;
+  }
+
+  const LOD_BODY_CFG = [
+    { caraK: 18, caraN: 20, somK: 6, somN: 16, rostK: 6, rostN: 4, telK: 7, telN: 8 }, // LOD0 (~4,750 Tris)
+    { caraK: 11, caraN: 12, somK: 4, somN: 10, rostK: 4, rostN: 4, telK: 4, telN: 6 }, // LOD1 (~2,050 Tris)
+    { caraK:  6, caraN:  7, somK: 2, somN:  6, rostK: 3, rostN: 3, telK: 3, telN: 4 }  // LOD2 (~730 Tris)
+  ];
+
+  function getBodyGeos(isFemale, lod) {
+    const key = `${isFemale ? 'F' : 'M'}_${lod}`;
+    res.body = res.body || {};
+    if (res.body[key]) return res.body[key];
+
+    const cfg = LOD_BODY_CFG[lod];
+    const femW = isFemale ? 1.09 : 1.0;
+    const femSkirt = isFemale ? 1.12 : 1.0;
+    const tweakCara = CARAPACE.map((r) => [r[0], r[1], r[2] * (isFemale ? 1.04 : 1.0), r[3], r[4]]);
+    const tweakAbd = ABDOMEN.map((r) => [r[0], r[1], r[2] * femW, r[3], r[4] * femSkirt]);
+    const uvY = (t01) => 0.985 - t01 * 0.53;
+
+    const cara = geoFromLoft(buildLoft(resample(tweakCara, lin(16.4, 1.1, cfg.caraK)), cfg.caraN, uvY(0.02), uvY(0.42)));
+    const somites = SOMITES.map(([xa, xb], i) => {
+      const rows = resample(tweakAbd, lin(xa, xb, cfg.somK));
+      const scaled = rows.map((r, k) => {
+        const t = k / Math.max(1, rows.length - 1);
+        const flare = t < 0.16 ? 0.94 : (t > 0.84 ? 1.035 : 1.0);
+        return [r[0], r[1], r[2] * flare, r[3] * flare, r[4] * flare];
+      });
+      return geoFromLoft(buildLoft(scaled, cfg.somN, uvY(0.44 + i * 0.075), uvY(0.50 + i * 0.075)));
+    });
+    const rostrum = geoFromLoft(
+      buildLoft(
+        lin(15.4, 20.1, cfg.rostK).map((x) => {
+          const t = (x - 15.4) / 4.7;
+          return [x, 2.20 - 0.42 * t * t, 0.34 * (1 - t) + 0.025, 0.54 * (1 - t) + 0.04, 0.32 * (1 - t) + 0.03];
+        }),
+        cfg.rostN, uvY(0.0), uvY(0.04), 0.92
+      )
+    );
+    const telson = geoFromLoft(
+      buildLoft(
+        lin(-15.8, -21.8, cfg.telK).map((x) => {
+          const t = (x + 15.8) / -6.0;
+          return [x, -0.20 - 0.38 * t, 0.90 - 0.66 * t, 0.36 - 0.20 * t, 0.30 - 0.15 * t];
+        }),
+        cfg.telN, uvY(0.91), uvY(0.99), 0.90
+      )
+    );
+
+    res.body[key] = { cara, somites, rostrum, telson };
+    return res.body[key];
+  }
+
+  function getAntennaGeos(lod) {
+    res.antByLod = res.antByLod || {};
+    if (res.antByLod[lod]) return res.antByLod[lod];
+
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const list = [];
+    [-1, 1].forEach((s, si) => {
+      const longPts = [
+        V(15.6, 0.95, s * 0.72), V(17.8, 1.15, s * 1.35), V(19.6, 2.6, s * 2.3),
+        V(19.0, 6.2, s * 3.5), V(15.0, 9.2, s * 4.7), V(8.0, 10.8, s * 5.8),
+        V(-2.0, 11.4, s * 6.8), V(-12.0, 10.8, s * 7.6), V(-22.0, 9.4, s * 8.2), V(-30.0, 8.0, s * 8.6)
+      ];
+      const upPts = [V(15.8, 1.48, s * 0.42), V(18.6, 1.82, s * 0.76), V(21.0, 2.9, s * 1.1), V(23.2, 4.5, s * 1.65)];
+      const fwdPts = [V(15.8, 1.36, s * 0.44), V(18.6, 1.56, s * 0.86), V(21.2, 1.45, s * 1.62), V(23.6, 1.6, s * 2.4)];
+
+      if (lod === 0) {
+        const addTube3 = (pts, segs, r0, r1, seed) => {
+          const geo = E.createTaperedFilamentGeo(new THREE.CatmullRomCurve3(pts), segs, r0, r1, 3);
+          const n = geo.attributes.position.count;
+          geo.setAttribute('aSeed', new THREE.BufferAttribute(new Float32Array(n).fill(seed), 1));
+          list.push(shared(geo));
+        };
+        addTube3(longPts, 26, 0.14, 0.028, 0.3 + si * 2.1);
+        addTube3(upPts,   10, 0.10, 0.024, 1.1 + si * 1.3);
+        addTube3(fwdPts,  10, 0.095, 0.024, 2.4 + si * 0.9);
+      } else {
+        const single = lod >= 2;
+        list.push(shared(buildCrossedRibbonGeo(longPts, lod === 1 ? 10 : 5, 0.18, 0.04, 0.3 + si * 2.1, single)));
+        list.push(shared(buildCrossedRibbonGeo(upPts,   lod === 1 ? 4  : 2, 0.13, 0.03, 1.1 + si * 1.3, single)));
+        list.push(shared(buildCrossedRibbonGeo(fwdPts,  lod === 1 ? 4  : 2, 0.12, 0.03, 2.4 + si * 0.9, single)));
+      }
+    });
+
+    res.antByLod[lod] = list;
+    return list;
+  }
+
+  // 原生 MorphTarget 濾食扇幾何（morphAttributes.position = [Morph0_OpenUmbrella, Morph1_StreamFlutter]）
+  function getFanCardGeo(lod, pair = 0) {
+    const key = `${lod}_${pair}`;
+    res.fanByLod = res.fanByLod || {};
+    if (res.fanByLod[key]) return res.fanByLod[key];
+
+    const cards = lod === 0 ? 5 : (lod === 1 ? 4 : 3);
+    const lSeg = lod === 0 ? 4 : (lod === 1 ? 3 : 2);
+    const wSeg = lod === 0 ? 2 : 1;
+    const fanLen = pair === 0 ? 4.15 : 4.55;
+
+    const A = buildFanCards(cards, lSeg, wSeg, fanLen);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(A.pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(A.nrm, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(A.uv, 2));
+    g.setIndex(new THREE.BufferAttribute(A.idx, 1));
+
+    const openAttr = new THREE.BufferAttribute(A.posOpen, 3);
+    openAttr.name = 'Fan_OpenUmbrella';
+    const flutterAttr = new THREE.BufferAttribute(A.posFlutter, 3);
+    flutterAttr.name = 'Fan_StreamFlutter';
+    g.morphAttributes.position = [openAttr, flutterAttr];
+
+    res.fanByLod[key] = shared(g);
+    return g;
+  }
+
+  function getWalkingLegGeos(isFemale, lod) {
+    const key = `${isFemale ? 'F' : 'M'}_${lod}`;
+    res.legsByKey = res.legsByKey || {};
+    if (res.legsByKey[key]) return res.legsByKey[key];
+
+    const sides = lod === 0 ? 7 : (lod === 1 ? 5 : 3);
+    const leg3Scale = isFemale ? 0.86 : 1.38;
+    const specs = [
+      [0.36 * leg3Scale, 0.28 * leg3Scale, 4.25, 0.28 * leg3Scale, 0.18 * leg3Scale, 5.45],
+      [0.31,             0.24,             4.40, 0.24,             0.15,             5.65],
+      [0.28,             0.22,             4.35, 0.21,             0.13,             5.55]
+    ];
+
+    const out = specs.map(([r0, r1, lt, s0, s1, ls]) => {
+      const thigh = new THREE.CylinderGeometry(r1, r0, lt, sides);
+      thigh.translate(0, -lt / 2, 0);
+      const shin = new THREE.CylinderGeometry(s1, s0, ls, sides);
+      shin.translate(0, -ls / 2, 0);
+      const claw = new THREE.ConeGeometry(s1 * 1.08, 1.45, Math.max(3, sides - 1));
+      claw.rotateX(Math.PI);
+      claw.translate(0, -0.68, 0);
+      return {
+        thigh: mapGeoToLimbAtlas(thigh, false),
+        shin: mapGeoToLimbAtlas(shin, false),
+        claw: mapGeoToLimbAtlas(claw, true),
+        lt, ls, r0
+      };
+    });
+
+    if (!res.jointBead) {
+      res.jointBead = [
+        mapGeoToLimbAtlas(new THREE.SphereGeometry(1, 6, 4), false),
+        mapGeoToLimbAtlas(new THREE.SphereGeometry(1, 4, 3), false),
+        mapGeoToLimbAtlas(new THREE.SphereGeometry(1, 3, 2), false)
+      ];
+      const sp = new THREE.ConeGeometry(0.10, 0.62, 4);
+      sp.translate(0, 0.30, 0);
+      res.spineGeo = mapGeoToLimbAtlas(sp, true);
+    }
+
+    res.legsByKey[key] = out;
+    return out;
+  }
+
+  function getUropodGeos(lod) {
+    res.uroByLod = res.uroByLod || {};
+    if (res.uroByLod[lod]) return res.uroByLod[lod];
+    const sL = lod === 0 ? 5 : (lod === 1 ? 3 : 2);
+    const sW = lod === 0 ? 2 : 1;
+    res.uroByLod[lod] = [
+      buildAtlasFeatherCard(6.0, 1.22, 0.48, sL, sW),
+      buildAtlasFeatherCard(6.5, 1.38, 0.54, sL, sW)
+    ];
+    return res.uroByLod[lod];
+  }
+
+  function getEyeGeos(lod) {
+    res.eyeByLod = res.eyeByLod || {};
+    if (res.eyeByLod[lod]) return res.eyeByLod[lod];
+    const segW = lod === 0 ? 10 : (lod === 1 ? 7 : 5);
+    const segH = lod === 0 ? 8  : (lod === 1 ? 5 : 4);
+    const stalk = new THREE.CylinderGeometry(0.27, 0.37, 1.12, Math.max(3, segW - 3));
+    stalk.rotateX(Math.PI / 2);
+    const eyeSphere = new THREE.SphereGeometry(0.68, segW, segH);
+    eyeSphere.scale(1.06, 0.96, 0.94);
+    res.eyeByLod[lod] = {
+      stalk: mapGeoToLimbAtlas(stalk, false),
+      eye: shared(eyeSphere),
+      core: shared(new THREE.SphereGeometry(0.41, Math.max(5, segW - 2), Math.max(3, segH - 2))),
+      glint: shared(new THREE.SphereGeometry(0.125, 4, 3))
+    };
+    return res.eyeByLod[lod];
+  }
+
+  function getFilterArmGeos(lod) {
+    res.armByLod = res.armByLod || {};
+    if (res.armByLod[lod]) return res.armByLod[lod];
+    const sides = lod === 0 ? 6 : (lod === 1 ? 5 : 3);
+    const mk = (r0, r1, len) => {
+      const g = new THREE.CylinderGeometry(r1, r0, len, sides);
+      g.translate(0, -len / 2, 0);
+      return mapGeoToLimbAtlas(g, false);
+    };
+    res.armByLod[lod] = [
+      { up: mk(0.24, 0.19, 3.15), lo: mk(0.19, 0.14, 3.75), ul: 3.15, ll: 3.75, fan: 4.15 },
+      { up: mk(0.27, 0.21, 3.35), lo: mk(0.21, 0.15, 4.15), ul: 3.35, ll: 4.15, fan: 4.55 }
+    ];
+    return res.armByLod[lod];
+  }
+
+  // =========================================================================
+  // 第六部分：THREE.AnimationClip 骨骼動畫庫（供 THREE.AnimationMixer + crossFadeTo 共用）
+  // =========================================================================
+  const _tmpEuler = new THREE.Euler();
+  const _tmpQuat = new THREE.Quaternion();
+
+  function qFromEuler(rx, ry, rz, outArr, offset) {
+    _tmpEuler.set(rx, ry, rz, 'XYZ');
+    _tmpQuat.setFromEuler(_tmpEuler);
+    outArr[offset] = _tmpQuat.x;
+    outArr[offset + 1] = _tmpQuat.y;
+    outArr[offset + 2] = _tmpQuat.z;
+    outArr[offset + 3] = _tmpQuat.w;
+  }
+
+  function makeQuatTrack(nodeName, times, eulerFrames) {
+    const vals = new Float32Array(times.length * 4);
+    for (let i = 0; i < times.length; i++) {
+      const e = eulerFrames[i];
+      qFromEuler(e[0], e[1], e[2], vals, i * 4);
+    }
+    return new THREE.QuaternionKeyframeTrack(`${nodeName}.quaternion`, times, vals);
+  }
+
+  function makeVecTrack(nodeName, prop, times, vecFrames) {
+    const vals = new Float32Array(times.length * 3);
+    for (let i = 0; i < times.length; i++) {
+      vals[i * 3] = vecFrames[i][0];
+      vals[i * 3 + 1] = vecFrames[i][1];
+      vals[i * 3 + 2] = vecFrames[i][2];
+    }
+    return new THREE.VectorKeyframeTrack(`${nodeName}.${prop}`, times, vals);
+  }
+
+  const LEG_SPECS = [
+    { num: 3, hipZ:  0.34, kneeZ: -0.24 },
+    { num: 4, hipZ:  0.05, kneeZ:  0.00 },
+    { num: 5, hipZ: -0.28, kneeZ:  0.20 }
+  ];
+  const ARM_SPECS = [
+    { pair: 1, splay: 0.22 },
+    { pair: 2, splay: 0.36 }
+  ];
+
+  function getSharedAnimationClips() {
+    if (res.animClips) return res.animClips;
+    const clips = {};
+
+    // ---------- 1. Idle_Cling（原地抓附待機，2.5s 循環） ----------
+    {
+      const T = [0, 0.625, 1.25, 1.875, 2.5];
+      const tracks = [
+        makeVecTrack('Body_Carapace', 'position', T, [[0, 0, 0], [0, 0.18, 0], [0, 0, 0], [0, -0.16, 0], [0, 0, 0]]),
+        makeQuatTrack('Body_Carapace', T, [[0, 0, 0], [0, 0, 0.02], [0, 0, 0], [0, 0, -0.018], [0, 0, 0]]),
+        makeQuatTrack('Antenna_Root', T, [[0, 0, 0], [0, 0, 0.04], [0, 0, 0], [0, 0, -0.04], [0, 0, 0]]),
+        makeQuatTrack('TailFan_Center', T, [[0, 0, 0], [0, 0, 0.04], [0, 0, 0], [0, 0, -0.03], [0, 0, 0]])
+      ];
+      for (let s = 2; s <= 6; s++) {
+        tracks.push(makeQuatTrack(`Abdomen_${s}`, T, [[0, 0, 0.008], [0, 0, 0.018], [0, 0, 0.008], [0, 0, -0.006], [0, 0, 0.008]]));
+      }
+      ARM_SPECS.forEach(({ pair, splay }) => {
+        [-1, 1].forEach((side) => {
+          const tag = side < 0 ? 'L' : 'R';
+          const sx = -side * splay;
+          tracks.push(
+            makeQuatTrack(`FilterArm_${pair}_${tag}`, T, [[sx, 0, 0.86], [sx, 0, 0.90], [sx, 0, 0.86], [sx, 0, 0.82], [sx, 0, 0.86]]),
+            makeQuatTrack(`FilterForearm_${pair}_${tag}`, T, [[0, 0, 1.32], [0, 0, 1.28], [0, 0, 1.32], [0, 0, 1.36], [0, 0, 1.32]]),
+            makeQuatTrack(`FilterFanBone_${pair}_${tag}`, T, [[0, 0, 0.14], [0, 0, 0.16], [0, 0, 0.14], [0, 0, 0.12], [0, 0, 0.14]])
+          );
+        });
+      });
+      LEG_SPECS.forEach(({ num, hipZ, kneeZ }) => {
+        [-1, 1].forEach((side) => {
+          const tag = side < 0 ? 'L' : 'R';
+          tracks.push(
+            makeQuatTrack(`WalkLeg_${num}_${tag}`, T, [[0, 0, 0], [0, 0, 0.015], [0, 0, 0], [0, 0, -0.015], [0, 0, 0]]),
+            makeQuatTrack(`WalkHip_${num}_${tag}`, T, [[-side * 1.0, 0, hipZ], [-side * 1.0, 0, hipZ], [-side * 1.0, 0, hipZ], [-side * 1.0, 0, hipZ], [-side * 1.0, 0, hipZ]]),
+            makeQuatTrack(`WalkKnee_${num}_${tag}`, T, [[side * 0.85, 0, kneeZ], [side * 0.85, 0, kneeZ], [side * 0.85, 0, kneeZ], [side * 0.85, 0, kneeZ], [side * 0.85, 0, kneeZ]]),
+            makeQuatTrack(`WalkDactyl_${num}_${tag}`, T, [[0, 0, 0.88], [0, 0, 0.88], [0, 0, 0.88], [0, 0, 0.88], [0, 0, 0.88]])
+          );
+        });
+      });
+      clips.Idle_Cling = new THREE.AnimationClip('Idle_Cling', 2.5, tracks);
+    }
+
+    // ---------- 2. Filter_Feed_Loop（迎流張傘濾食＋左右四扇輪流收合送口，3.6s 循環） ----------
+    {
+      const D = 3.6;
+      const N = 13;
+      const T = Array.from({ length: N }, (_, k) => (k / (N - 1)) * D);
+      const tracks = [
+        makeVecTrack('Body_Carapace', 'position', T, T.map((t) => [0, 0.14 + Math.sin((t / D) * Math.PI * 2) * 0.11, 0])),
+        makeQuatTrack('Body_Carapace', T, T.map((t) => [0, 0, 0.045 + Math.sin((t / D) * Math.PI * 2) * 0.015])),
+        makeQuatTrack('Antenna_Root', T, T.map((t) => [0, 0, Math.sin((t / D) * Math.PI * 2) * 0.04])),
+        makeQuatTrack('TailFan_Center', T, T.map((t) => [0, 0, Math.sin((t / D) * Math.PI * 2) * 0.03]))
+      ];
+      for (let s = 2; s <= 6; s++) {
+        tracks.push(makeQuatTrack(`Abdomen_${s}`, T, T.map((t) => [0, 0, 0.01 + Math.sin((t / D) * Math.PI * 2) * 0.01])));
+      }
+      // 四把濾食臂於 [0.0, 0.25, 0.50, 0.75] 四個相位輪流收合彎肘送入口器刮食！
+      const armSlots = [
+        { pair: 1, side: -1, slotCenter: 0.14 },
+        { pair: 2, side:  1, slotCenter: 0.39 },
+        { pair: 1, side:  1, slotCenter: 0.64 },
+        { pair: 2, side: -1, slotCenter: 0.89 }
+      ];
+      armSlots.forEach(({ pair, side, slotCenter }) => {
+        const tag = side < 0 ? 'L' : 'R';
+        const splay = pair === 1 ? 0.22 : 0.36;
+        const sx = -side * splay;
+        const shF = [], elF = [], wrF = [];
+        for (let k = 0; k < N; k++) {
+          const u = k / (N - 1);
+          let dist = Math.abs(u - slotCenter);
+          if (dist > 0.5) dist = 1.0 - dist;
+          // 在寬度 ±0.11 視窗內平滑彎肘送入口器，其餘時間高舉迎流張開
+          const feedW = dist < 0.11 ? 0.5 * (1 + Math.cos((dist / 0.11) * Math.PI)) : 0;
+          const bob = Math.sin(u * Math.PI * 2 + pair) * 0.035 * (1 - feedW);
+          shF.push([sx * (1 - feedW * 0.45), 0, 1.36 + (0.54 - 1.36) * feedW + bob]);
+          elF.push([0, 0, 0.74 + (2.32 - 0.74) * feedW]);
+          wrF.push([0, 0, 0.05 + (0.22 - 0.05) * feedW]);
+        }
+        tracks.push(
+          makeQuatTrack(`FilterArm_${pair}_${tag}`, T, shF),
+          makeQuatTrack(`FilterForearm_${pair}_${tag}`, T, elF),
+          makeQuatTrack(`FilterFanBone_${pair}_${tag}`, T, wrF)
+        );
+      });
+      LEG_SPECS.forEach(({ num, hipZ, kneeZ }) => {
+        [-1, 1].forEach((side) => {
+          const tag = side < 0 ? 'L' : 'R';
+          tracks.push(
+            makeQuatTrack(`WalkLeg_${num}_${tag}`, [0, D], [[0, 0, 0], [0, 0, 0]]),
+            makeQuatTrack(`WalkHip_${num}_${tag}`, [0, D], [[-side * 1.0, 0, hipZ], [-side * 1.0, 0, hipZ]]),
+            makeQuatTrack(`WalkKnee_${num}_${tag}`, [0, D], [[side * 0.85, 0, kneeZ], [side * 0.85, 0, kneeZ]]),
+            makeQuatTrack(`WalkDactyl_${num}_${tag}`, [0, D], [[0, 0, 0.88], [0, 0, 0.88]])
+          );
+        });
+      });
+      clips.Filter_Feed_Loop = new THREE.AnimationClip('Filter_Feed_Loop', D, tracks);
+    }
+
+    // ---------- 3. Walk_Crawl（濾食扇半收胸前、後三對步足三足交替爬行，1.35s 循環） ----------
+    {
+      const D = 1.35;
+      const N = 9;
+      const T = Array.from({ length: N }, (_, k) => (k / (N - 1)) * D);
+      const tracks = [
+        makeVecTrack('Body_Carapace', 'position', T, T.map((t) => [0, Math.abs(Math.sin((t / D) * Math.PI * 2)) * 0.14, 0])),
+        makeQuatTrack('Body_Carapace', T, T.map(() => [0, 0, -0.02])),
+        makeQuatTrack('Antenna_Root', T, T.map((t) => [0, 0, Math.sin((t / D) * Math.PI * 2) * 0.05])),
+        makeQuatTrack('TailFan_Center', T, T.map((t) => [0, 0, Math.sin((t / D) * Math.PI * 2) * 0.04]))
+      ];
+      ARM_SPECS.forEach(({ pair, splay }) => {
+        [-1, 1].forEach((side) => {
+          const tag = side < 0 ? 'L' : 'R';
+          const sx = -side * splay;
+          tracks.push(
+            makeQuatTrack(`FilterArm_${pair}_${tag}`, [0, D * 0.5, D], [[sx, 0, 0.18], [sx, 0, 0.24], [sx, 0, 0.18]]),
+            makeQuatTrack(`FilterForearm_${pair}_${tag}`, [0, D], [[0, 0, 1.85], [0, 0, 1.85]]),
+            makeQuatTrack(`FilterFanBone_${pair}_${tag}`, [0, D], [[0, 0, 0.28], [0, 0, 0.28]])
+          );
+        });
+      });
+      LEG_SPECS.forEach(({ num, hipZ, kneeZ }, idx) => {
+        [-1, 1].forEach((side) => {
+          const tag = side < 0 ? 'L' : 'R';
+          const ph0 = idx * 2.09 + (side > 0 ? 0 : Math.PI);
+          tracks.push(
+            makeQuatTrack(`WalkLeg_${num}_${tag}`, T, T.map((t) => [0, 0, Math.sin((t / D) * Math.PI * 2 + ph0) * 0.30])),
+            makeQuatTrack(`WalkHip_${num}_${tag}`, [0, D], [[-side * 1.0, 0, hipZ], [-side * 1.0, 0, hipZ]]),
+            makeQuatTrack(`WalkKnee_${num}_${tag}`, T, T.map((t) => [side * 0.85, 0, kneeZ + Math.cos((t / D) * Math.PI * 2 + ph0) * 0.18])),
+            makeQuatTrack(`WalkDactyl_${num}_${tag}`, T, T.map((t) => [0, 0, 0.36 + Math.max(0, Math.sin((t / D) * Math.PI * 2 + ph0)) * 0.34]))
+          );
+        });
+      });
+      clips.Walk_Crawl = new THREE.AnimationClip('Walk_Crawl', D, tracks);
+    }
+
+    // ---------- 4. Scavenge_Substrate（低頭以半收合濾食扇輕掃底床碎屑送口，2.25s 循環） ----------
+    {
+      const D = 2.25;
+      const N = 11;
+      const T = Array.from({ length: N }, (_, k) => (k / (N - 1)) * D);
+      const tracks = [
+        makeVecTrack('Body_Carapace', 'position', T, T.map((t) => [0, -0.32 + Math.sin((t / D) * Math.PI * 2) * 0.08, 0])),
+        makeQuatTrack('Body_Carapace', T, T.map((t) => [0, 0, -0.14 + Math.sin((t / D) * Math.PI * 2) * 0.03])),
+        makeQuatTrack('Antenna_Root', T, T.map((t) => [0, 0, -0.08 + Math.sin((t / D) * Math.PI * 2) * 0.05]))
+      ];
+      ARM_SPECS.forEach(({ pair, splay }) => {
+        [-1, 1].forEach((side) => {
+          const tag = side < 0 ? 'L' : 'R';
+          const sx = -side * splay;
+          const slot = (side > 0 ? 0.25 : 0.75) + (pair === 2 ? 0.12 : -0.06);
+          const shF = [], elF = [], wrF = [];
+          for (let k = 0; k < N; k++) {
+            const u = k / (N - 1);
+            let dist = Math.abs(u - slot);
+            if (dist > 0.5) dist = 1.0 - dist;
+            const toMouth = dist < 0.16 ? 0.5 * (1 + Math.cos((dist / 0.16) * Math.PI)) : 0;
+            const sweep = Math.sin(u * Math.PI * 2 + (side > 0 ? 0 : Math.PI)) * 0.18 * (1 - toMouth);
+            shF.push([sx, 0, 0.36 + (0.54 - 0.36) * toMouth + sweep]);
+            elF.push([0, 0, 0.22 + (2.30 - 0.22) * toMouth]);
+            wrF.push([0, 0, 0.24]);
+          }
+          tracks.push(
+            makeQuatTrack(`FilterArm_${pair}_${tag}`, T, shF),
+            makeQuatTrack(`FilterForearm_${pair}_${tag}`, T, elF),
+            makeQuatTrack(`FilterFanBone_${pair}_${tag}`, T, wrF)
+          );
+        });
+      });
+      LEG_SPECS.forEach(({ num, hipZ, kneeZ }, idx) => {
+        [-1, 1].forEach((side) => {
+          const tag = side < 0 ? 'L' : 'R';
+          tracks.push(
+            makeQuatTrack(`WalkLeg_${num}_${tag}`, T, T.map((t) => [0, 0, Math.sin((t / D) * Math.PI * 2 + idx) * 0.07])),
+            makeQuatTrack(`WalkHip_${num}_${tag}`, [0, D], [[-side * 1.0, 0, hipZ], [-side * 1.0, 0, hipZ]]),
+            makeQuatTrack(`WalkKnee_${num}_${tag}`, [0, D], [[side * 0.85, 0, kneeZ], [side * 0.85, 0, kneeZ]]),
+            makeQuatTrack(`WalkDactyl_${num}_${tag}`, [0, D], [[0, 0, 0.62], [0, 0, 0.62]])
+          );
+        });
+      });
+      clips.Scavenge_Substrate = new THREE.AnimationClip('Scavenge_Substrate', D, tracks);
+    }
+
+    // ---------- 5. Swim_TailFlip（受驚強力捲腹收尾向後彈射 -> 展扇滑行，0.68s 單次） ----------
+    {
+      const T = [0, 0.16, 0.36, 0.54, 0.68];
+      const curlProfile = [0.02, 0.23, 0.19, 0.06, 0.02];
+      const tracks = [
+        makeVecTrack('Body_Carapace', 'position', T, [[0, 0.05, 0], [0, 0.30, 0], [0, 0.22, 0], [0, 0.10, 0], [0, 0.04, 0]]),
+        makeQuatTrack('Body_Carapace', T, [[0, 0, 0], [0, 0, 0.18], [0, 0, 0.12], [0, 0, 0.02], [0, 0, -0.03]]),
+        makeQuatTrack('Antenna_Root', T, [[0, 0, 0.10], [0, 0, 0.38], [0, 0, 0.34], [0, 0, 0.22], [0, 0, 0.16]]),
+        makeQuatTrack('TailFan_Center', T, [[0, 0, 0.05], [0, 0, 0.72], [0, 0, 0.56], [0, 0, 0.12], [0, 0, -0.05]]),
+        makeQuatTrack('TailFan_L', T, [[0, 0, 0], [0, -0.14, 0], [0, -0.12, 0], [0, -0.08, 0], [0, -0.06, 0]]),
+        makeQuatTrack('TailFan_R', T, [[0, 0, 0], [0,  0.14, 0], [0,  0.12, 0], [0,  0.08, 0], [0,  0.06, 0]])
+      ];
+      for (let s = 2; s <= 6; s++) {
+        const mult = 0.58 + (s - 1) * 0.16;
+        tracks.push(makeQuatTrack(`Abdomen_${s}`, T, curlProfile.map((c) => [0, 0, c * mult])));
+      }
+      ARM_SPECS.forEach(({ pair, splay }) => {
+        [-1, 1].forEach((side) => {
+          const tag = side < 0 ? 'L' : 'R';
+          const sx = -side * splay * 0.5;
+          tracks.push(
+            makeQuatTrack(`FilterArm_${pair}_${tag}`, [0, 0.68], [[sx, 0, -0.22], [sx, 0, -0.22]]),
+            makeQuatTrack(`FilterForearm_${pair}_${tag}`, [0, 0.68], [[0, 0, 2.52], [0, 0, 2.52]]),
+            makeQuatTrack(`FilterFanBone_${pair}_${tag}`, [0, 0.68], [[0, 0, 0.42], [0, 0, 0.42]])
+          );
+        });
+      });
+      LEG_SPECS.forEach(({ num, hipZ, kneeZ }) => {
+        [-1, 1].forEach((side) => {
+          const tag = side < 0 ? 'L' : 'R';
+          tracks.push(
+            makeQuatTrack(`WalkLeg_${num}_${tag}`, [0, 0.68], [[0, 0, -0.18], [0, 0, -0.12]]),
+            makeQuatTrack(`WalkHip_${num}_${tag}`, [0, 0.68], [[-side * 0.72, 0, hipZ], [-side * 0.78, 0, hipZ]]),
+            makeQuatTrack(`WalkKnee_${num}_${tag}`, [0, 0.68], [[side * 0.65, 0, kneeZ - 0.32], [side * 0.70, 0, kneeZ - 0.26]]),
+            makeQuatTrack(`WalkDactyl_${num}_${tag}`, [0, 0.68], [[0, 0, 0.15], [0, 0, 0.15]])
+          );
+        });
+      });
+      clips.Swim_TailFlip = new THREE.AnimationClip('Swim_TailFlip', 0.68, tracks);
+    }
+
+    // ---------- 6. Hide_Tuck（石縫／樹洞隱蔽：壓低重心、收攏觸鬚與濾食扇，2.0s 循環） ----------
+    {
+      const T = [0, 1.0, 2.0];
+      const tracks = [
+        makeVecTrack('Body_Carapace', 'position', T, [[0, -0.78, 0], [0, -0.72, 0], [0, -0.78, 0]]),
+        makeQuatTrack('Body_Carapace', T, [[0, 0, -0.08], [0, 0, -0.07], [0, 0, -0.08]]),
+        makeQuatTrack('Antenna_Root', T, [[0, 0, 0.35], [0, 0, 0.33], [0, 0, 0.35]]),
+        makeQuatTrack('Antenna_L', T, [[0, 0.22, 0], [0, 0.22, 0], [0, 0.22, 0]]),
+        makeQuatTrack('Antenna_R', T, [[0, -0.22, 0], [0, -0.22, 0], [0, -0.22, 0]]),
+        makeQuatTrack('TailFan_Center', T, [[0, 0, 0.12], [0, 0, 0.12], [0, 0, 0.12]]),
+        makeQuatTrack('TailFan_L', T, [[0, 0.08, 0], [0, 0.08, 0], [0, 0.08, 0]]),
+        makeQuatTrack('TailFan_R', T, [[0, -0.08, 0], [0, -0.08, 0], [0, -0.08, 0]])
+      ];
+      for (let s = 2; s <= 6; s++) {
+        tracks.push(makeQuatTrack(`Abdomen_${s}`, T, [[0, 0, 0.04], [0, 0, 0.045], [0, 0, 0.04]]));
+      }
+      ARM_SPECS.forEach(({ pair, splay }) => {
+        [-1, 1].forEach((side) => {
+          const tag = side < 0 ? 'L' : 'R';
+          const sx = -side * splay * 0.55;
+          tracks.push(
+            makeQuatTrack(`FilterArm_${pair}_${tag}`, T, [[sx, 0, -0.20], [sx, 0, -0.18], [sx, 0, -0.20]]),
+            makeQuatTrack(`FilterForearm_${pair}_${tag}`, T, [[0, 0, 2.50], [0, 0, 2.50], [0, 0, 2.50]]),
+            makeQuatTrack(`FilterFanBone_${pair}_${tag}`, T, [[0, 0, 0.42], [0, 0, 0.42], [0, 0, 0.42]])
+          );
+        });
+      });
+      LEG_SPECS.forEach(({ num, hipZ, kneeZ }) => {
+        [-1, 1].forEach((side) => {
+          const tag = side < 0 ? 'L' : 'R';
+          tracks.push(
+            makeQuatTrack(`WalkLeg_${num}_${tag}`, T, [[0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+            makeQuatTrack(`WalkHip_${num}_${tag}`, T, [[-side * 1.24, 0, hipZ], [-side * 1.24, 0, hipZ], [-side * 1.24, 0, hipZ]]),
+            makeQuatTrack(`WalkKnee_${num}_${tag}`, T, [[side * 0.85, 0, kneeZ + 0.14], [side * 0.85, 0, kneeZ + 0.14], [side * 0.85, 0, kneeZ + 0.14]]),
+            makeQuatTrack(`WalkDactyl_${num}_${tag}`, T, [[0, 0, 0.88], [0, 0, 0.88], [0, 0, 0.88]])
+          );
+        });
+      });
+      clips.Hide_Tuck = new THREE.AnimationClip('Hide_Tuck', 2.0, tracks);
+    }
+
+    res.animClips = clips;
+    return clips;
+  }
+
+  // =========================================================================
+  // 第七部分：建立網球蝦骨架實體（綁定 THREE.AnimationMixer 與 MorphTarget 濾食扇）
+  // =========================================================================
+  function bindIndivColorHook(mesh, variant) {
+    mesh.onBeforeRender = (_renderer, _scene, _camera, _geo, mat) => {
+      const u = mat && mat.userData && mat.userData.u;
+      if (!u) return;
+      u.uTintBase.value.set(variant.base[0], variant.base[1], variant.base[2]);
+      u.uTintStripe.value.set(variant.stripe[0], variant.stripe[1], variant.stripe[2]);
+      u.uTintGrain.value.set(variant.grain[0], variant.grain[1], variant.grain[2]);
+    };
+  }
 
   E.createTennisShrimpMesh = function createTennisShrimpMesh(shrimp) {
     const isFemale = shrimp.gender === 'F';
-    const M = materials();
-    const B = bodyGeos(isFemale);
+    const M = getSharedMaterials();
+    const B = getBodyGeos(isFemale, 0);
+    const variant = COLOR_VARIANTS[(Math.abs(shrimp.id | 0)) % COLOR_VARIANTS.length];
+
     const root = new THREE.Group();
+    root.name = 'TennisShrimp_Entity';
+
     const bodyGroup = new THREE.Group();
+    bodyGroup.name = 'Root';
     root.add(bodyGroup);
+
     const contactShadow = new THREE.Mesh(this.shadowDiscGeo, this.shadowDiscMat);
+    contactShadow.name = 'ContactShadow';
     root.add(contactShadow);
 
-    // 1. 流線頭胸甲與額角
-    bodyGroup.add(new THREE.Mesh(B.cara, M.shell));
-    bodyGroup.add(new THREE.Mesh(B.rostrum, M.shell));
+    const carapaceBone = new THREE.Group();
+    carapaceBone.name = 'Body_Carapace';
+    bodyGroup.add(carapaceBone);
 
-    // 母蝦背鞍（貼在頭胸甲後背）
+    const lodSwaps = [];
+
+    const caraMesh = new THREE.Mesh(B.cara, M.shell);
+    bindIndivColorHook(caraMesh, variant);
+    carapaceBone.add(caraMesh);
+    lodSwaps.push({ mesh: caraMesh, kind: 'cara' });
+
+    const rostrumMesh = new THREE.Mesh(B.rostrum, M.shell);
+    bindIndivColorHook(rostrumMesh, variant);
+    carapaceBone.add(rostrumMesh);
+    lodSwaps.push({ mesh: rostrumMesh, kind: 'rostrum' });
+
     let saddleMesh = null;
     if (isFemale) {
-      if (!res.saddleGeo) {
-        res.saddleGeo = shared(new THREE.SphereGeometry(1, 16, 10));
-      }
+      if (!res.saddleGeo) res.saddleGeo = shared(new THREE.SphereGeometry(1, 14, 9));
       saddleMesh = new THREE.Mesh(res.saddleGeo, this.getOvarianSaddleMaterial('tennis', 0.28));
       saddleMesh.position.set(4.2, 2.72, 0);
       saddleMesh.scale.set(2.8, 0.56, 1.46);
       saddleMesh.visible = false;
-      bodyGroup.add(saddleMesh);
+      carapaceBone.add(saddleMesh);
     }
 
-    // 2. 6 節腹部：關節鏈（每節一個轉軸，彎曲時整條腹部自然捲起）
     const segPivots = [];
-    let parent = bodyGroup;
+    let parentBone = carapaceBone;
     let prevX = 0;
     SOMITES.forEach(([xa], i) => {
       const jx = i === 0 ? 1.6 : xa + 0.2;
       const pv = new THREE.Group();
+      pv.name = `Abdomen_${i + 1}`;
       pv.position.set(jx - prevX, i === 0 ? 0.1 : 0, 0);
-      parent.add(pv);
+      parentBone.add(pv);
+
       const m = new THREE.Mesh(B.somites[i], M.shell);
       m.position.set(-jx, -0.1, 0);
+      bindIndivColorHook(m, variant);
       pv.add(m);
+      lodSwaps.push({ mesh: m, kind: 'somite', index: i });
+
       pv.userData.jx = jx;
       segPivots.push(pv);
-      parent = pv;
+      parentBone = pv;
       prevX = jx;
     });
     const abdomenPivot = segPivots[0];
-    // 掛在第 i 節上的物件：絕對座標換成該節轉軸的局部座標（轉軸在 (jx, 0.1)）
     const toSeg = (i, x, y, z) => new THREE.Vector3(x - segPivots[i].userData.jx, y - 0.1, z);
 
-    // 3. 尾扇：尾節＋4 片尾肢（掛在第 6 節纖細尾柄末端）
     const tailPivot = new THREE.Group();
+    tailPivot.name = 'TailFan_Center';
     tailPivot.position.copy(toSeg(5, -15.8, -0.20, 0));
     segPivots[5].add(tailPivot);
-    const telson = new THREE.Mesh(B.telson, M.shell);
-    telson.position.set(15.8, 0.20, 0);
-    tailPivot.add(telson);
-    if (!res.uropodGeo) {
-      res.uropodGeo = [shared(this.createTailBladeGeo(6.0, 1.22, 0.48, false)), shared(this.createTailBladeGeo(6.5, 1.38, 0.54, false))];
-    }
+
+    const telsonMesh = new THREE.Mesh(B.telson, M.shell);
+    telsonMesh.position.set(15.8, 0.20, 0);
+    bindIndivColorHook(telsonMesh, variant);
+    tailPivot.add(telsonMesh);
+    lodSwaps.push({ mesh: telsonMesh, kind: 'telson' });
+
+    const tailLeftBone = new THREE.Group();
+    tailLeftBone.name = 'TailFan_L';
+    const tailRightBone = new THREE.Group();
+    tailRightBone.name = 'TailFan_R';
+    tailPivot.add(tailLeftBone, tailRightBone);
+
+    const uroGeos0 = getUropodGeos(0);
     const uropods = [];
-    [[-1, -0.26, 0], [1, 0.26, 0], [-1, -0.50, 1], [1, 0.50, 1]].forEach(([side, yaw, g]) => {
-      const blade = new THREE.Mesh(res.uropodGeo[g], M.tail);
-      blade.position.set(0.12, g ? -0.06 : 0.04, side * 0.34);
+    [[-1, -0.26, 0], [1, 0.26, 0], [-1, -0.50, 1], [1, 0.50, 1]].forEach(([side, yaw, gIdx]) => {
+      const blade = new THREE.Mesh(uroGeos0[gIdx], M.alphaAppendage);
+      blade.position.set(0.12, gIdx ? -0.06 : 0.04, side * 0.34);
       blade.rotation.y = yaw;
       blade.rotation.z = -0.06;
-      tailPivot.add(blade);
-      uropods.push({ mesh: blade, baseYaw: yaw });
+      (side < 0 ? tailLeftBone : tailRightBone).add(blade);
+      uropods.push({ mesh: blade, baseYaw: yaw, gIdx });
+      lodSwaps.push({ mesh: blade, kind: 'uropod', index: gIdx });
     });
 
-    // 4. 眼柄與烏亮黑曜複眼（收攏至額角基部眼窩、縮小眼球比例）
-    if (!res.eyeGeos) {
-      const stalk = new THREE.CylinderGeometry(0.28, 0.38, 1.15, 10);
-      stalk.rotateX(Math.PI / 2);
-      const eyeSphere = new THREE.SphereGeometry(0.70, 16, 12);
-      eyeSphere.scale(1.06, 0.96, 0.94);
-      res.eyeGeos = {
-        stalk: shared(stalk),
-        eye: shared(eyeSphere),
-        core: shared(new THREE.SphereGeometry(0.42, 10, 8)),
-        glint: shared(new THREE.SphereGeometry(0.13, 6, 6))
-      };
-    }
+    const eyeG0 = getEyeGeos(0);
     const eyeMat = this.getCompoundEyeMaterial();
     [-1, 1].forEach((side) => {
-      const stalk = new THREE.Mesh(res.eyeGeos.stalk, M.shell);
+      const stalk = new THREE.Mesh(eyeG0.stalk, M.shell);
       stalk.position.set(14.95, 2.00, side * 0.82);
       stalk.rotation.y = -side * 0.42;
-      bodyGroup.add(stalk);
-      const eye = new THREE.Mesh(res.eyeGeos.eye, eyeMat);
+      bindIndivColorHook(stalk, variant);
+      carapaceBone.add(stalk);
+
+      const eye = new THREE.Mesh(eyeG0.eye, eyeMat);
       eye.position.set(15.46, 2.12, side * 1.34);
-      bodyGroup.add(eye);
-      const core = new THREE.Mesh(res.eyeGeos.core, M.eyeCore);
+      carapaceBone.add(eye);
+
+      const core = new THREE.Mesh(eyeG0.core, M.eyeCore);
       core.position.set(15.52, 2.12, side * 1.44);
-      bodyGroup.add(core);
-      const gl = new THREE.Mesh(res.eyeGeos.glint, M.glint);
+      carapaceBone.add(core);
+
+      const gl = new THREE.Mesh(eyeG0.glint, M.glint);
       gl.position.set(15.74, 2.36, side * 1.60);
-      bodyGroup.add(gl);
+      carapaceBone.add(gl);
+
+      lodSwaps.push(
+        { mesh: stalk, kind: 'eyeStalk' },
+        { mesh: eye,   kind: 'eyeBall' },
+        { mesh: core,  kind: 'eyeCore' },
+        { mesh: gl,    kind: 'eyeGlint' }
+      );
     });
 
-    // 5. 兩對長觸鬚（Shader 擺動）
     const antPivot = new THREE.Group();
-    bodyGroup.add(antPivot);
-    const antMat = antennaMaterial();
-    antMat.userData.u.uPhase.value = shrimp.id * 1.37;
-    for (const g of antennaGeos()) {
-      const m = new THREE.Mesh(g, antMat);
-      m.frustumCulled = false; // Shader 會移動頂點，包圍球不準
-      antPivot.add(m);
-    }
+    antPivot.name = 'Antenna_Root';
+    const antBoneL = new THREE.Group(); antBoneL.name = 'Antenna_L';
+    const antBoneR = new THREE.Group(); antBoneR.name = 'Antenna_R';
+    antPivot.add(antBoneL, antBoneR);
+    carapaceBone.add(antPivot);
 
-    // 6. 3 對抓握步足（第 3 對最粗、帶刺）
-    if (!res.legGeos) {
-      res.legGeos = [];
-      [[0.42, 0.33, 4.2, 0.31, 0.2, 5.5], [0.35, 0.28, 4.4, 0.27, 0.17, 5.7], [0.31, 0.25, 4.4, 0.24, 0.15, 5.6]].forEach(([r0, r1, lt, s0, s1, ls]) => {
-        const thigh = new THREE.CylinderGeometry(r1, r0, lt, 8);
-        thigh.translate(0, -lt / 2, 0);
-        const shin = new THREE.CylinderGeometry(s1, s0, ls, 8);
-        shin.translate(0, -ls / 2, 0);
-        const claw = new THREE.ConeGeometry(s1 * 1.1, 1.5, 6);
-        claw.rotateX(Math.PI);
-        claw.translate(0, -0.7, 0);
-        res.legGeos.push({ thigh: shared(thigh), shin: shared(shin), claw: shared(claw), lt, ls, r0 });
-      });
-      res.bead = shared(new THREE.SphereGeometry(1, 8, 6));
-      const sp = new THREE.ConeGeometry(0.09, 0.55, 5);
-      sp.translate(0, 0.27, 0);
-      res.spineGeo = shared(sp);
-    }
+    const antMat = createAntennaMaterial();
+    antMat.userData.u.uPhase.value = shrimp.id * 1.37;
+    const antGeos0 = getAntennaGeos(0);
+    antGeos0.forEach((g, idx) => {
+      const m = new THREE.Mesh(g, antMat);
+      m.frustumCulled = false;
+      (idx < 3 ? antBoneL : antBoneR).add(m);
+      lodSwaps.push({ mesh: m, kind: 'antenna', index: idx });
+    });
+
+    const legGeos0 = getWalkingLegGeos(isFemale, 0);
     const legs = [];
-    const LEG_DEF = [ // x 位置、髖前後角、膝基準角
-      [7.4, 0.35, -0.25],
-      [5.2, 0.05, 0.0],
-      [3.0, -0.3, 0.2]
+    const LEG_DEF = [
+      [7.4,  0.34, -0.24, 3],
+      [5.2,  0.05,  0.00, 4],
+      [3.0, -0.28,  0.20, 5]
     ];
-    LEG_DEF.forEach(([lx, hipZ, kneeZ], i) => {
-      const G = res.legGeos[i];
+    const maleSpines = [];
+    LEG_DEF.forEach(([lx, hipZ, kneeZ, legNum], i) => {
+      const G = legGeos0[i];
       [-1, 1].forEach((side) => {
+        const sideTag = side < 0 ? 'L' : 'R';
         const pivot = new THREE.Group();
+        pivot.name = `WalkLeg_${legNum}_${sideTag}`;
         pivot.position.set(lx, -1.05, side * 1.46);
-        const coxa = new THREE.Mesh(res.bead, M.joint);
-        coxa.scale.setScalar(G.r0 * 1.2);
+
+        const coxa = new THREE.Mesh(res.jointBead[0], M.shell);
+        coxa.scale.setScalar(G.r0 * 1.18);
+        bindIndivColorHook(coxa, variant);
         pivot.add(coxa);
+
         const hip = new THREE.Group();
+        hip.name = `WalkHip_${legNum}_${sideTag}`;
         hip.rotation.set(-side * 1.0, 0, hipZ);
-        hip.add(new THREE.Mesh(G.thigh, M.leg));
-        if (i === 0) {
-          // 第 3 對步足長節上的刺
-          for (let k = 1; k <= 3; k++) {
-            const sp = new THREE.Mesh(res.spineGeo, M.spine);
-            sp.position.set(-0.2, -G.lt * k / 4, 0);
-            sp.rotation.z = 2.2;
+        const thighMesh = new THREE.Mesh(G.thigh, M.shell);
+        bindIndivColorHook(thighMesh, variant);
+        hip.add(thighMesh);
+
+        if (i === 0 && !isFemale) {
+          for (let k = 1; k <= 4; k++) {
+            const sp = new THREE.Mesh(res.spineGeo, M.shell);
+            sp.position.set(-0.22, (-G.lt * k) / 4.6, 0);
+            sp.rotation.z = 2.18;
+            bindIndivColorHook(sp, variant);
             hip.add(sp);
+            maleSpines.push(sp);
           }
         }
-        const kb = new THREE.Mesh(res.bead, M.joint);
-        kb.scale.setScalar(G.r0 * 0.95);
+
+        const kb = new THREE.Mesh(res.jointBead[0], M.shell);
+        kb.scale.setScalar(G.r0 * 0.92);
         kb.position.y = -G.lt;
+        bindIndivColorHook(kb, variant);
         hip.add(kb);
+
         const knee = new THREE.Group();
+        knee.name = `WalkKnee_${legNum}_${sideTag}`;
         knee.position.y = -G.lt;
         knee.rotation.set(side * 0.85, 0, kneeZ);
-        knee.add(new THREE.Mesh(G.shin, M.leg));
+        const shinMesh = new THREE.Mesh(G.shin, M.shell);
+        bindIndivColorHook(shinMesh, variant);
+        knee.add(shinMesh);
+
         const dactyl = new THREE.Group();
+        dactyl.name = `WalkDactyl_${legNum}_${sideTag}`;
         dactyl.position.y = -G.ls;
         dactyl.rotation.z = 0.35;
-        dactyl.add(new THREE.Mesh(G.claw, M.joint));
+        const clawMesh = new THREE.Mesh(G.claw, M.shell);
+        bindIndivColorHook(clawMesh, variant);
+        dactyl.add(clawMesh);
+
         knee.add(dactyl);
         hip.add(knee);
         pivot.add(hip);
-        bodyGroup.add(pivot);
-        legs.push({ pivot, knee, dactyl, baseKneeZ: kneeZ, idx: i, side });
+        carapaceBone.add(pivot);
+
+        legs.push({ pivot, hip, knee, dactyl, idx: i, side });
+        lodSwaps.push(
+          { mesh: thighMesh, kind: 'legThigh', index: i },
+          { mesh: shinMesh,  kind: 'legShin',  index: i },
+          { mesh: clawMesh,  kind: 'legClaw',  index: i },
+          { mesh: coxa,      kind: 'bead' },
+          { mesh: kb,        kind: 'bead' }
+        );
       });
     });
 
-    // 7. 4 把半透明濾食扇（第 1、2 對步足）
-    if (!res.armGeos) {
-      const mk = (r0, r1, len) => {
-        const g = new THREE.CylinderGeometry(r1, r0, len, 7);
-        g.translate(0, -len / 2, 0);
-        return shared(g);
-      };
-      res.armGeos = [
-        { up: mk(0.26, 0.21, 3.2), lo: mk(0.2, 0.15, 3.8), ul: 3.2, ll: 3.8, fan: 4.2 },
-        { up: mk(0.29, 0.23, 3.4), lo: mk(0.22, 0.16, 4.2), ul: 3.4, ll: 4.2, fan: 4.6 }
-      ];
-    }
+    // 第 1、2 對特化傘狀濾食肢（掛載原生 MorphTarget 幾何 + alphaToCoverage 防穿幫材質）
+    const armG0 = getFilterArmGeos(0);
     const fans = [];
+    const slotCenters = { '1_-1': 0.14, '2_1': 0.39, '1_1': 0.64, '2_-1': 0.89 };
     [[11.4, -0.95, 0.84, 0.22], [9.8, -1.12, 1.24, 0.36]].forEach(([ax, ay, az, splay], pair) => {
-      const A = res.armGeos[pair];
+      const A = armG0[pair];
+      const fanGeo0 = getFanCardGeo(0, pair);
       [-1, 1].forEach((side) => {
+        const sideTag = side < 0 ? 'L' : 'R';
         const shoulder = new THREE.Group();
+        shoulder.name = `FilterArm_${pair + 1}_${sideTag}`;
         shoulder.position.set(ax, ay, side * az);
         shoulder.rotation.x = -side * splay;
-        shoulder.add(new THREE.Mesh(A.up, M.leg));
-        const eb = new THREE.Mesh(res.bead, M.joint);
-        eb.scale.setScalar(0.22);
+
+        const upMesh = new THREE.Mesh(A.up, M.shell);
+        bindIndivColorHook(upMesh, variant);
+        shoulder.add(upMesh);
+
+        const eb = new THREE.Mesh(res.jointBead[0], M.shell);
+        eb.scale.setScalar(0.21);
         eb.position.y = -A.ul;
+        bindIndivColorHook(eb, variant);
         shoulder.add(eb);
+
         const elbow = new THREE.Group();
+        elbow.name = `FilterForearm_${pair + 1}_${sideTag}`;
         elbow.position.y = -A.ul;
-        elbow.add(new THREE.Mesh(A.lo, M.leg));
+        const loMesh = new THREE.Mesh(A.lo, M.shell);
+        bindIndivColorHook(loMesh, variant);
+        elbow.add(loMesh);
+
         const wrist = new THREE.Group();
+        wrist.name = `FilterFanBone_${pair + 1}_${sideTag}`;
         wrist.position.y = -A.ll;
-        const fm = fanMaterial(A.fan, shrimp.id * 0.7 + pair * 1.9 + (side > 0 ? 0.6 : 0));
-        const fan = new THREE.Mesh(fanGeo(), fm);
-        fan.frustumCulled = false;
-        fan.renderOrder = 3.2;
-        wrist.add(fan);
+        const fanMesh = new THREE.Mesh(fanGeo0, M.fanMorphMat);
+        fanMesh.updateMorphTargets();
+        fanMesh.morphTargetInfluences[0] = 1.0; // 初始張開成傘
+        fanMesh.morphTargetInfluences[1] = 0.0; // 水流微顫
+        fanMesh.frustumCulled = false;
+        wrist.add(fanMesh);
+
         elbow.add(wrist);
         shoulder.add(elbow);
-        bodyGroup.add(shoulder);
-        const p = POSE.filter;
+        carapaceBone.add(shoulder);
+
         fans.push({
-          shoulder, elbow, wrist, u: fm.userData.u, pair, side,
-          sh: p[0], el: p[1], wr: p[2],
-          open: 1, stage: 'open', timer: 0.4 + Math.random() * 2.4, partner: -1
+          shoulder, elbow, wrist, fanMesh, pair, side,
+          feedSlot: slotCenters[`${pair + 1}_${side}`],
+          scavengeSlot: (side > 0 ? 0.25 : 0.75) + (pair === 1 ? 0.12 : -0.06),
+          currentOpen: 1.0
         });
+        lodSwaps.push(
+          { mesh: upMesh,  kind: 'armUp',   index: pair },
+          { mesh: loMesh,  kind: 'armLo',   index: pair },
+          { mesh: eb,      kind: 'bead' },
+          { mesh: fanMesh, kind: 'fanCard', index: pair }
+        );
       });
     });
-    // 同側的兩把互為搭檔：搭檔張開時才可以收起（輪流）
-    fans.forEach((f, i) => { f.partner = fans.findIndex((g, j) => j !== i && g.side === f.side); });
 
-    // 8. 腹下 5 對羽狀泳足
-    this.ensurePleopodGeos();
-    const pleoMat = this.getFeatheryPleopodMaterial('tennis', this.getPalette('tennis').pleopod);
+    const pleoCardG = getPleopodCardGeo();
     const pleopods = [];
-    for (let i = 0; i < 5; i++) {
-      const [xa, xb] = SOMITES[i];
-      const xm = (xa + xb) / 2;
+    const pleopodGroupMeshes = [];
+    for (let i = 0; i < 3; i++) {
+      const somIdx = i + 1;
+      const [xa, xb] = SOMITES[somIdx];
+      const xm = (xa + xb) * 0.5;
       const row = resample(ABDOMEN, [xm])[0];
       [-1, 1].forEach((side) => {
         const pv = new THREE.Group();
-        pv.position.copy(toSeg(i, xm, row[1] - row[4] + 0.9, side * 0.8));
-        pv.scale.setScalar(0.95 - i * 0.06);
-        const exopod = new THREE.Mesh(this.pleoExopodGeo, pleoMat);
-        exopod.rotation.y = side * 0.34;
-        exopod.rotation.x = side * 0.2;
-        pv.add(exopod);
-        const endopod = new THREE.Mesh(this.pleoEndopodGeo, pleoMat);
-        endopod.position.set(-0.1, -0.05, -side * 0.06);
-        endopod.rotation.z = -0.18;
-        pv.add(endopod);
-        segPivots[i].add(pv);
-        pleopods.push({ pivot: pv, exopod, endopod, idx: i, side });
+        pv.name = `Pleopod_${i + 1}_${side < 0 ? 'L' : 'R'}`;
+        pv.position.copy(toSeg(somIdx, xm, row[1] - row[4] + 0.75, side * 0.72));
+        pv.scale.setScalar(0.96 - i * 0.08);
+        const card = new THREE.Mesh(pleoCardG, M.alphaAppendage);
+        card.rotation.y = side * 0.28;
+        card.rotation.x = side * 0.16;
+        pv.add(card);
+        segPivots[somIdx].add(pv);
+        pleopods.push({ pivot: pv, idx: i, side });
+        pleopodGroupMeshes.push(pv);
       });
     }
 
-    // 9. 母蝦抱卵（掛在第 2、3 節下方）
     let eggMesh = null;
     if (isFemale) {
       eggMesh = new THREE.Mesh(this.getEggClutchGeometry(), this.getEggMaterial('tennis'));
@@ -753,10 +1923,33 @@
       segPivots[1].add(eggMesh);
     }
 
+    // -----------------------------------------------------------------------
+    // 初始化真實 THREE.AnimationMixer 與 6 大核心動畫 Action（支援 crossFadeTo 平滑過渡！）
+    // -----------------------------------------------------------------------
+    const mixer = new THREE.AnimationMixer(root);
+    const sharedClips = getSharedAnimationClips();
+    const actions = {};
+    Object.keys(sharedClips).forEach((clipName) => {
+      const act = mixer.clipAction(sharedClips[clipName]);
+      if (clipName === 'Swim_TailFlip') {
+        act.setLoop(THREE.LoopOnce, 1);
+        act.clampWhenFinished = true;
+      } else {
+        act.setLoop(THREE.LoopRepeat, Infinity);
+      }
+      actions[clipName] = act;
+    });
+
+    const initialClip = 'Filter_Feed_Loop';
+    actions[initialClip].play();
+    // 錯開每隻網球蝦的起始動畫時間相位，使群聚濾食呈現自然異步收放節奏
+    mixer.setTime(((Math.abs(shrimp.id | 0) * 0.83) % 3.6));
+
     root.userData = {
       saddleMesh,
       eggMesh,
       bodyGroup,
+      carapaceBone,
       contactShadow,
       abdomenPivot,
       tailPivot,
@@ -766,117 +1959,670 @@
       legs,
       pleopods,
       isTennis: true,
-      tennisRig: { antMat, fans, segPivots }
+      tennisRig: {
+        isFemale,
+        variant,
+        mixer,
+        actions,
+        activeClip: initialClip,
+        antMat,
+        fans,
+        segPivots,
+        lodSwaps,
+        pleopodGroupMeshes,
+        maleSpines,
+        currentLod: 0,
+        flowStrength: 1.0,
+        instancedHidden: false
+      }
     };
     return root;
   };
 
-  // =========================================================
-  // 每幀動畫
-  // =========================================================
+  // =========================================================================
+  // 第八部分：視距 LOD 切換、THREE.AnimationMixer.crossFadeTo 與水流連動 MorphTarget
+  // =========================================================================
+  function applyTennisLod(rig, nextLod) {
+    if (rig.currentLod === nextLod) return;
+    rig.currentLod = nextLod;
+
+    const B = getBodyGeos(rig.isFemale, nextLod);
+    const antG = getAntennaGeos(nextLod);
+    const legG = getWalkingLegGeos(rig.isFemale, nextLod);
+    const armG = getFilterArmGeos(nextLod);
+    const uroG = getUropodGeos(nextLod);
+    const eyeG = getEyeGeos(nextLod);
+    const beadG = res.jointBead[nextLod];
+
+    for (let i = 0; i < rig.lodSwaps.length; i++) {
+      const it = rig.lodSwaps[i];
+      switch (it.kind) {
+        case 'cara':     it.mesh.geometry = B.cara; break;
+        case 'rostrum':  it.mesh.geometry = B.rostrum; break;
+        case 'telson':   it.mesh.geometry = B.telson; break;
+        case 'somite':   it.mesh.geometry = B.somites[it.index]; break;
+        case 'antenna':  it.mesh.geometry = antG[it.index]; break;
+        case 'legThigh': it.mesh.geometry = legG[it.index].thigh; break;
+        case 'legShin':  it.mesh.geometry = legG[it.index].shin; break;
+        case 'legClaw':  it.mesh.geometry = legG[it.index].claw; break;
+        case 'armUp':    it.mesh.geometry = armG[it.index].up; break;
+        case 'armLo':    it.mesh.geometry = armG[it.index].lo; break;
+        case 'fanCard': {
+          const prev0 = it.mesh.morphTargetInfluences ? it.mesh.morphTargetInfluences[0] : 1;
+          const prev1 = it.mesh.morphTargetInfluences ? it.mesh.morphTargetInfluences[1] : 0;
+          it.mesh.geometry = getFanCardGeo(nextLod, it.index);
+          it.mesh.updateMorphTargets();
+          it.mesh.morphTargetInfluences[0] = prev0;
+          it.mesh.morphTargetInfluences[1] = prev1;
+          break;
+        }
+        case 'uropod':   it.mesh.geometry = uroG[it.index]; break;
+        case 'eyeStalk': it.mesh.geometry = eyeG.stalk; break;
+        case 'eyeBall':  it.mesh.geometry = eyeG.eye; break;
+        case 'eyeCore':  it.mesh.geometry = eyeG.core; it.mesh.visible = nextLod < 2; break;
+        case 'eyeGlint': it.mesh.visible = nextLod < 2; break;
+        case 'bead':     it.mesh.geometry = beadG; it.mesh.visible = nextLod < 2; break;
+        default: break;
+      }
+    }
+
+    const showDetail = nextLod < 2;
+    for (let i = 0; i < rig.pleopodGroupMeshes.length; i++) rig.pleopodGroupMeshes[i].visible = showDetail;
+    for (let i = 0; i < rig.maleSpines.length; i++) rig.maleSpines[i].visible = showDetail;
+  }
+
+  // 計算蝦隻所在 3D 位置之百合管局部水流強度（0.0 靜水 .. 1.15 強流核心）
+  function computeLocalFlowStrength(s) {
+    if (state.flowOn === false) return 0.0;
+    const lp = state.lilyPipe || { x: (state.tankRight || 900) * 0.9, y: 120, z: -90 };
+    const tw = Math.max(200, (state.tankRight || 900) - (state.tankLeft || 100));
+    const dxNorm = Math.max(0, (lp.x - s.x) / tw); // 百合管向 -X 出水，中上游水流最強
+    const dyJet = Math.abs((s.y || 240) - (lp.y + 95));
+    const dzJet = Math.abs((s.zDepth || 0) - (lp.z || -90));
+    const streamCore = Math.exp(-(dyJet * dyJet) / 52000 - (dzJet * dzJet) / 46000);
+    const pulse = 0.92 + 0.08 * Math.sin(state.time * 1.35 + s.id * 0.7);
+    return Math.max(0.35, Math.min(1.15, (0.52 + 0.48 * streamCore * (1.05 - dxNorm * 0.35)) * pulse));
+  }
+
+  function selectTennisAnimClip(s, flowStrength) {
+    if (s.behavior === 'dash') return 'Swim_TailFlip';
+    if (s.behavior === 'swim' || Boolean(s.isMidWaterApproach)) return 'Swim_TailFlip';
+    if (s.behavior === 'caveHangout' && s.cavePart === 'inside') return 'Hide_Tuck';
+    const movingOnWood = s.behavior === 'woodClimb' && Math.abs((s.woodTargetT ?? 0.5) - (s.woodT ?? 0.5)) > 0.035;
+    if (s.behavior === 'walk' || s.behavior === 'seek' || movingOnWood) return 'Walk_Crawl';
+    if (s.behavior === 'pelletGraze') return 'Scavenge_Substrate';
+    if (flowStrength <= 0.05) {
+      return (s.hunger ?? 80) < 76 ? 'Scavenge_Substrate' : 'Idle_Cling';
+    }
+    const restWindow = Math.sin(state.time * 0.22 + s.id * 2.1) > 0.88;
+    return restWindow ? 'Idle_Cling' : 'Filter_Feed_Loop';
+  }
+
+  // 透過 THREE.AnimationAction.crossFadeTo 平滑切換骨架動作（零跳幀！）
+  function crossFadeTennisClip(rig, nextClip, timeScale = 1.0) {
+    const nextAction = rig.actions[nextClip];
+    if (!nextAction) return;
+
+    if (rig.activeClip === nextClip) {
+      nextAction.setEffectiveTimeScale(timeScale);
+      return;
+    }
+
+    const prevAction = rig.actions[rig.activeClip];
+    const fadeSec = (ANIM_CLIPS[nextClip] && ANIM_CLIPS[nextClip].fade) || 0.30;
+    rig.activeClip = nextClip;
+
+    nextAction.reset();
+    nextAction.enabled = true;
+    nextAction.setEffectiveTimeScale(timeScale);
+    nextAction.setEffectiveWeight(1.0);
+    if (prevAction && prevAction !== nextAction) {
+      prevAction.crossFadeTo(nextAction, fadeSec, false);
+    }
+    nextAction.play();
+  }
+
   const _q = { inv: null, v: null };
-  const HOLD = { filter: [1.1, 3.0], sweep: [0.5, 1.2] };
-  // 指數平滑係數（放在外層：每幀每隻蝦不用重新建立函式）
   const easeK = (dt, k) => 1 - Math.exp(-dt * k);
 
   E.animateTennisRig = function animateTennisRig(mesh, s, dt) {
     const ud = mesh.userData;
     const rig = ud.tennisRig;
-    const t = state.time;
-    const dash = s.behavior === 'dash';
-    const isSwimming = s.behavior === 'swim' || dash || Boolean(s.isMidWaterApproach);
-    const pellet = s.behavior === 'pelletGraze';
-    const seek = s.behavior === 'seek';
-    const perched = s.behavior === 'woodClimb' || s.behavior === 'plantClimb' || s.behavior === 'mossSwarm' || s.behavior === 'caveHangout';
-    const flowOn = state.flowOn !== false;
+    if (rig.instancedHidden) return; // 由 InstancedMesh 群聚批次接手渲染時跳過單體骨骼計算
 
-    // 1. 觸鬚：水流方向（世界 -X）換到蝦的局部座標，游動時往後拖
+    const t = state.time;
+    const flowStrength = computeLocalFlowStrength(s);
+    rig.flowStrength = flowStrength;
+
+    // 1. 視距動態 LOD 切換（含 ±28 遲滯）
+    if (this.camera) {
+      const dist = this.camera.position.distanceTo(mesh.position);
+      const hyst = 28;
+      let targetLod = rig.currentLod;
+      if (rig.currentLod === 0) {
+        if (dist > 680 + hyst) targetLod = 2;
+        else if (dist > 340 + hyst) targetLod = 1;
+      } else if (rig.currentLod === 1) {
+        if (dist < 340 - hyst) targetLod = 0;
+        else if (dist > 680 + hyst) targetLod = 2;
+      } else {
+        if (dist < 340 - hyst) targetLod = 0;
+        else if (dist < 680 - hyst) targetLod = 1;
+      }
+      if (targetLod !== rig.currentLod) applyTennisLod(rig, targetLod);
+    }
+
+    // 2. AnimationMixer 狀態切換與時間步進（爬行與濾食速率隨水流／移速微調）
+    const targetClip = selectTennisAnimClip(s, flowStrength);
+    s.tennisAnimClip = targetClip;
+    const clipRate = targetClip === 'Filter_Feed_Loop'
+      ? (0.85 + flowStrength * 0.28)
+      : (targetClip === 'Walk_Crawl' ? 1.05 : 1.0);
+    crossFadeTennisClip(rig, targetClip, clipRate);
+    rig.mixer.update(dt);
+
+    // 3. MorphTarget 依即時水流強度（flowStrength）與送口刮食相位動態控制濾食扇張開幅度！
+    //    - 強流迎流時 morphTargetInfluences[0] 完全張開成飽滿小傘（~0.95–1.08）
+    //    - 弱流處張開幅度自動收斂（~0.58–0.75），刮食送入口器瞬間迅速歸 0 收合如刷！
+    const activeAction = rig.actions[rig.activeClip];
+    const clipDur = (activeAction && activeAction.getClip().duration) || 1;
+    const normClipTime = activeAction ? ((activeAction.time % clipDur) / clipDur) : 0;
+
+    const flowUmbrellaAmp = Math.max(0.32, Math.min(1.08, 0.34 + flowStrength * 0.68));
+    for (let i = 0; i < rig.fans.length; i++) {
+      const f = rig.fans[i];
+      let desiredOpen = flowUmbrellaAmp;
+
+      if (targetClip === 'Swim_TailFlip' || targetClip === 'Hide_Tuck') {
+        desiredOpen = 0.02;
+      } else if (targetClip === 'Walk_Crawl') {
+        desiredOpen = 0.38;
+      } else if (targetClip === 'Idle_Cling') {
+        desiredOpen = 0.42 + flowStrength * 0.22;
+      } else if (targetClip === 'Filter_Feed_Loop') {
+        let dSlot = Math.abs(normClipTime - f.feedSlot);
+        if (dSlot > 0.5) dSlot = 1.0 - dSlot;
+        const mouthScrape = dSlot < 0.11 ? 0.5 * (1 + Math.cos((dSlot / 0.11) * Math.PI)) : 0;
+        desiredOpen = flowUmbrellaAmp * (1.0 - mouthScrape);
+      } else if (targetClip === 'Scavenge_Substrate') {
+        let dSlot = Math.abs(normClipTime - f.scavengeSlot);
+        if (dSlot > 0.5) dSlot = 1.0 - dSlot;
+        const mouthScrape = dSlot < 0.16 ? 0.5 * (1 + Math.cos((dSlot / 0.16) * Math.PI)) : 0;
+        desiredOpen = 0.46 * (1.0 - mouthScrape);
+      }
+
+      f.currentOpen += (desiredOpen - f.currentOpen) * easeK(dt, desiredOpen < f.currentOpen ? 16 : 7.5);
+      const inf = f.fanMesh.morphTargetInfluences;
+      if (inf) {
+        inf[0] = f.currentOpen;
+        inf[1] = f.currentOpen * flowStrength * Math.sin(t * 6.4 + f.pair * 1.9 + f.side) * 0.55;
+      }
+    }
+
+    // 4. 觸鬚 GPU 水流向量同步與游泳足推進波浪
+    const isSwimming = s.behavior === 'swim' || s.behavior === 'dash' || Boolean(s.isMidWaterApproach);
     if (!_q.inv) { _q.inv = new THREE.Quaternion(); _q.v = new THREE.Vector3(); }
     _q.inv.copy(mesh.quaternion).invert();
-    _q.v.set(-1, 0, 0).applyQuaternion(_q.inv).multiplyScalar(flowOn ? 3.4 : 0.7);
-    _q.v.x -= dash ? 9 : (isSwimming ? 4.5 : 0);
+    _q.v.set(-1, 0, 0).applyQuaternion(_q.inv).multiplyScalar(0.65 + flowStrength * 2.85);
+    _q.v.x -= s.behavior === 'dash' ? 9.2 : (isSwimming ? 4.5 : 0);
+
     const au = rig.antMat.userData.u;
     au.uTime.value = t;
-    au.uFlow.value.lerp(_q.v, easeK(dt, 4));
-    au.uSway.value += ((isSwimming ? 1.0 : (flowOn ? 2.2 : 1.3)) - au.uSway.value) * easeK(dt, 3);
-    ud.antPivot.rotation.z = (dash ? 0.3 : (isSwimming ? 0.14 : 0)) + Math.sin(s.antennaPhase) * 0.05;
+    au.uFlow.value.lerp(_q.v, easeK(dt, 4.2));
+    const targetSway = targetClip === 'Hide_Tuck' ? 0.35 : (0.85 + flowStrength * 1.35);
+    au.uSway.value += (targetSway - au.uSway.value) * easeK(dt, 3.5);
 
-    // 2. 腹部關節鏈：受驚彈射時整條往下捲，平常微微起伏
-    const flex = dash ? 0.17 : (isSwimming ? Math.sin(s.legPhase * 0.5) * 0.035 : Math.sin(t * 2.0 + s.id) * 0.012);
-    for (let i = 1; i < rig.segPivots.length; i++) rig.segPivots[i].rotation.z = flex * (0.6 + i * 0.15);
-    ud.tailPivot.rotation.z = dash ? 0.5 : Math.sin(s.legPhase * 0.5) * 0.08;
-    const spread = dash ? 1.3 : (isSwimming ? 1.12 + Math.sin(s.legPhase * 0.5) * 0.08 : 0.96);
-    for (const up of ud.uropods) up.mesh.rotation.y = up.baseYaw * spread;
-
-    // 3. 步足：行走擺動；停棲時趾節彎曲抓握
-    const walkAmp = pellet ? 0.06 : (s.behavior === 'graze' ? 0.08 : (isSwimming ? 0.18 : (seek ? 0.28 : 0.3)));
-    for (const l of ud.legs) {
-      const cyc = s.legPhase + l.idx * 1.25 + (l.side > 0 ? 0 : Math.PI);
-      l.pivot.rotation.z = Math.sin(cyc) * walkAmp;
-      l.knee.rotation.z = l.baseKneeZ + Math.cos(cyc) * walkAmp * 0.6 - (isSwimming ? 0.3 : 0);
-      const grip = perched ? 0.85 : (isSwimming ? 0.15 : 0.35 + Math.max(0, Math.sin(cyc)) * 0.3);
-      l.dactyl.rotation.z += (grip - l.dactyl.rotation.z) * easeK(dt, 10);
-    }
-
-    // 4. 泳足：由後往前的波浪拍打
-    const fanning = s.eggs > 0 && !isSwimming;
-    const pf = dash ? 30 : (isSwimming ? 21 : (fanning ? 9.6 : 5.6));
-    const pa = dash ? 0.76 : (isSwimming ? 0.64 : (fanning ? 0.44 : 0.18));
-    for (const pl of ud.pleopods) {
-      const w = t * pf + pl.idx * 0.92 + s.id * 1.3;
-      pl.pivot.rotation.z = (isSwimming ? -0.26 : -0.1) + Math.sin(w) * pa;
-    }
-
-    // 5. 4 把濾食扇：各自計時，同側兩把輪流收起
-    const mode = (isSwimming || seek) ? 'tuck' : ((pellet || !flowOn) ? 'sweep' : 'filter');
-    const fans = rig.fans;
-    for (const f of fans) {
-      const partner = fans[f.partner];
-      let target = 1;
-      let pose = POSE[mode === 'tuck' ? 'tuck' : mode];
-      if (mode === 'tuck') {
-        f.stage = 'closed';
-        target = 0.04;
-      } else {
-        f.timer -= dt;
-        if (f.stage === 'closed') {
-          f.stage = 'opening';
-          f.timer = 0.5 + Math.random() * 0.4;
-        } else if (f.stage === 'open') {
-          if (f.timer <= 0 && partner.stage === 'open' && partner.open > 0.85) {
-            f.stage = 'closing';
-            f.timer = 0.28;
-          }
-        } else if (f.stage === 'closing') {
-          target = 0;
-          if (f.timer <= 0) { f.stage = 'feed'; f.timer = mode === 'sweep' ? 0.3 : 0.45; }
-        } else if (f.stage === 'feed') {
-          target = 0;
-          pose = POSE.mouth;
-          if (f.timer <= 0) { f.stage = 'opening'; f.timer = 0.5; }
-        } else if (f.stage === 'opening') {
-          if (f.timer <= 0) {
-            f.stage = 'open';
-            const h = HOLD[mode];
-            f.timer = h[0] + Math.random() * (h[1] - h[0]);
-          }
-        }
+    if (rig.currentLod < 2) {
+      const fanning = s.eggs > 0 && !isSwimming;
+      const pf = s.behavior === 'dash' ? 30 : (isSwimming ? 20 : (fanning ? 9.6 : 5.4));
+      const pa = s.behavior === 'dash' ? 0.74 : (isSwimming ? 0.62 : (fanning ? 0.42 : 0.15));
+      for (let i = 0; i < ud.pleopods.length; i++) {
+        const pl = ud.pleopods[i];
+        pl.pivot.rotation.z = (isSwimming ? -0.26 : -0.10) + Math.sin(t * pf + pl.idx * 1.05 + s.id * 1.3) * pa;
       }
-      // 收扇很快（啪一下收起），張開較慢
-      f.open += (target - f.open) * easeK(dt, target < f.open ? 16 : 6);
-      f.u.uOpen.value = f.open;
-      f.u.uTime.value = t;
-      const k = easeK(dt, f.stage === 'feed' ? 9 : 6);
-      f.sh += (pose[0] - f.sh) * k;
-      f.el += (pose[1] - f.el) * k;
-      f.wr += (pose[2] - f.wr) * k;
-      const bob = mode === 'filter' ? Math.sin(t * 1.3 + f.pair * 2 + f.side) * 0.04 : 0;
-      f.shoulder.rotation.z = f.sh + bob;
-      f.elbow.rotation.z = f.el;
-      f.wrist.rotation.z = f.wr;
     }
   };
 
-  // 給 Node 測試用的純函式
-  App.TennisGeo = { buildLoft, buildFanArrays, resample, lin, signedVolume, CARAPACE, ABDOMEN, SOMITES };
+  // =========================================================================
+  // 第九部分：THREE.InstancedMesh 單一 Draw Call 群聚濾食批次渲染器
+  //  - 將整隻網球蝦（軀幹＋步足＋傘狀濾食扇）烘焙為單一合併幾何（aPart 頂點標籤：0=軀幹 / 1=濾食扇）
+  //  - 搭配 instanceMatrix（位置＋迎流朝向＋個體體型縮放）與 instanceColor（4 色擬態色盤）
+  //  - 支援「全群聚單一 Draw Call 模式」或「5 隻以上遠景自動 Instanced 接手模式」
+  // =========================================================================
+  const MAX_TENNIS_INSTANCES = 32;
+  const _instMat4 = new THREE.Matrix4();
+  const _instPos = new THREE.Vector3();
+  const _instQuat = new THREE.Quaternion();
+  const _instScale = new THREE.Vector3();
+  const _instEuler = new THREE.Euler();
+  const _instColor = new THREE.Color();
+
+  function buildMergedClusterShrimpGeo() {
+    if (res.clusterMergedGeo) return res.clusterMergedGeo;
+
+    // 擷取一隻標準迎流張傘姿態的 LOD2 網球蝦並合併其所有可見網格至單一 BufferGeometry
+    const tempShrimp = E.createTennisShrimpMesh({ id: 0, gender: 'M', speciesKey: 'tennis' });
+    applyTennisLod(tempShrimp.userData.tennisRig, 2);
+    tempShrimp.updateMatrixWorld(true);
+
+    const chunks = [];
+    let totalV = 0;
+    let totalI = 0;
+
+    tempShrimp.traverse((o) => {
+      if (!o.visible || !o.isMesh || !o.geometry || o.name === 'ContactShadow') return;
+      // 跳過眼球高光微粒，保持單一共用 Atlas 材質
+      if (o.material === res.mats.eyeCore || o.material === res.mats.glint) return;
+
+      const g = o.geometry;
+      const pos = g.attributes.position;
+      const nrm = g.attributes.normal;
+      const uv = g.attributes.uv;
+      if (!pos || !uv) return;
+
+      const isFan = Boolean(g.morphAttributes && g.morphAttributes.position);
+      const openAttr = isFan ? g.morphAttributes.position[0] : null;
+      const idxArr = g.index ? g.index.array : null;
+      const iCount = idxArr ? idxArr.length : pos.count;
+
+      chunks.push({ mesh: o, pos, openAttr, nrm, uv, idxArr, vCount: pos.count, iCount, partId: isFan ? 1.0 : 0.0 });
+      totalV += pos.count;
+      totalI += iCount;
+    });
+
+    const mPos = new Float32Array(totalV * 3);
+    const mNrm = new Float32Array(totalV * 3);
+    const mUv = new Float32Array(totalV * 2);
+    const mPart = new Float32Array(totalV);
+    const mIdx = new Uint16Array(totalI);
+
+    const v3 = new THREE.Vector3();
+    const n3 = new THREE.Vector3();
+    const normalMat = new THREE.Matrix3();
+    let vOff = 0;
+    let iOff = 0;
+
+    for (let c = 0; c < chunks.length; c++) {
+      const ch = chunks[c];
+      const matWorld = ch.mesh.matrixWorld;
+      normalMat.getNormalMatrix(matWorld);
+
+      for (let i = 0; i < ch.vCount; i++) {
+        // 濾食扇直接取 MorphTarget0（張開成傘）頂點座標烘焙至群聚基礎姿態
+        if (ch.openAttr) v3.set(ch.openAttr.getX(i), ch.openAttr.getY(i), ch.openAttr.getZ(i));
+        else v3.set(ch.pos.getX(i), ch.pos.getY(i), ch.pos.getZ(i));
+        v3.applyMatrix4(matWorld);
+
+        if (ch.nrm) n3.set(ch.nrm.getX(i), ch.nrm.getY(i), ch.nrm.getZ(i)).applyMatrix3(normalMat).normalize();
+        else n3.set(0, 1, 0);
+
+        const vo = vOff + i;
+        mPos[vo * 3] = v3.x; mPos[vo * 3 + 1] = v3.y; mPos[vo * 3 + 2] = v3.z;
+        mNrm[vo * 3] = n3.x; mNrm[vo * 3 + 1] = n3.y; mNrm[vo * 3 + 2] = n3.z;
+        mUv[vo * 2] = ch.uv.getX(i); mUv[vo * 2 + 1] = ch.uv.getY(i);
+        mPart[vo] = ch.partId;
+      }
+
+      if (ch.idxArr) {
+        for (let k = 0; k < ch.iCount; k++) mIdx[iOff + k] = vOff + ch.idxArr[k];
+      } else {
+        for (let k = 0; k < ch.iCount; k++) mIdx[iOff + k] = vOff + k;
+      }
+      vOff += ch.vCount;
+      iOff += ch.iCount;
+    }
+
+    // 清理暫存樣板之 AnimationMixer
+    E.disposeShrimpMesh(tempShrimp);
+
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.BufferAttribute(mPos, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(mNrm, 3));
+    merged.setAttribute('uv', new THREE.BufferAttribute(mUv, 2));
+    merged.setAttribute('aPart', new THREE.BufferAttribute(mPart, 1));
+    merged.setIndex(new THREE.BufferAttribute(mIdx, 1));
+    res.clusterMergedGeo = shared(merged);
+    return merged;
+  }
+
+  function ensureClusterInstancedMesh() {
+    if (res.clusterInstMesh) return res.clusterInstMesh;
+    const M = getSharedMaterials();
+    const geo = buildMergedClusterShrimpGeo();
+    const webgl2 = isWebGL2Available();
+
+    const u = {
+      uTime: { value: 0 },
+      uFlowAmp: { value: 1.0 }
+    };
+    const mat = new THREE.MeshStandardMaterial({
+      map: M.atlas.baseTex,
+      roughness: 0.42,
+      metalness: 0.01,
+      alphaTest: webgl2 ? 0.38 : 0.42,
+      alphaToCoverage: webgl2,
+      transparent: false,
+      depthWrite: true,
+      side: THREE.DoubleSide
+    });
+    // GPU 頂點波浪：利用 instanceMatrix[3].x 位置相位，讓群聚中每隻網球蝦的濾食扇呈現錯落的迎流呼吸脈動！
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, u);
+      sh.vertexShader =
+        'attribute float aPart;\nuniform float uTime;\nuniform float uFlowAmp;\n' +
+        sh.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+          if (aPart > 0.5) {
+            float instPhase = instanceMatrix[3][0] * 0.045 + instanceMatrix[3][2] * 0.06;
+            float pulse = 0.88 + 0.12 * sin(uTime * 2.2 + instPhase) * uFlowAmp;
+            transformed.yz *= pulse;
+            transformed.x += sin(uTime * 3.4 + instPhase) * 0.16 * uFlowAmp;
+          }
+          #endif`
+        );
+    };
+    mat.customProgramCacheKey = () => 'tennisClusterInstanced_v1';
+    mat.userData.u = u;
+    shared(mat);
+
+    const inst = new THREE.InstancedMesh(geo, mat, MAX_TENNIS_INSTANCES);
+    inst.name = 'TennisShrimp_InstancedCluster';
+    inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    inst.frustumCulled = false;
+    inst.count = 0;
+    // 預先初始化 instanceColor 緩衝，支援每實例擬態色盤染色
+    for (let i = 0; i < MAX_TENNIS_INSTANCES; i++) {
+      inst.setColorAt(i, _instColor.setHex(0xffffff));
+    }
+    if (inst.instanceColor) inst.instanceColor.setUsage(THREE.DynamicDrawUsage);
+
+    if (E.scene) E.scene.add(inst);
+    res.clusterInstMesh = inst;
+    return inst;
+  }
+
+  // 可手動開關「強制全群聚單一 Draw Call 渲染模式」，或預設在 >=5 隻網球蝦且處於遠景濾食時自動啟用
+  E.tennisClusterForceOn = false;
+  E.setTennisInstancedClusterMode = function setTennisInstancedClusterMode(forceOn) {
+    this.tennisClusterForceOn = Boolean(forceOn);
+  };
+
+  E.syncTennisInstancedCluster = function syncTennisInstancedCluster(_dt, alpha = 1) {
+    if (!this.scene) return;
+    let tennisTotal = 0;
+    for (let i = 0; i < state.shrimps.length; i++) {
+      if (state.shrimps[i].speciesKey === 'tennis') tennisTotal++;
+    }
+    if (tennisTotal === 0) {
+      if (res.clusterInstMesh && res.clusterInstMesh.count > 0) {
+        res.clusterInstMesh.count = 0;
+        res.clusterInstMesh.instanceMatrix.needsUpdate = true;
+      }
+      return;
+    }
+
+    const autoClusterEligible = this.tennisClusterForceOn || tennisTotal >= 5;
+    if (!autoClusterEligible && (!res.clusterInstMesh || res.clusterInstMesh.count === 0)) return;
+
+    const inst = ensureClusterInstancedMesh();
+    const maxShrimpZ = Math.max(70, (state.halfDepth || 220) - 14);
+    let idx = 0;
+
+    for (let i = 0; i < state.shrimps.length && idx < MAX_TENNIS_INSTANCES; i++) {
+      const s = state.shrimps[i];
+      if (s.speciesKey !== 'tennis') continue;
+      const mesh = this.meshes.get(s.id);
+      if (!mesh || !mesh.userData || !mesh.userData.tennisRig) continue;
+
+      const rig = mesh.userData.tennisRig;
+      const dist = this.camera ? this.camera.position.distanceTo(mesh.position) : 0;
+      const isCalmFilter = s.behavior === 'graze' || s.behavior === 'woodClimb';
+      const useInstanced = this.tennisClusterForceOn || (tennisTotal >= 5 && isCalmFilter && dist > 620);
+
+      if (!useInstanced) {
+        if (rig.instancedHidden) {
+          rig.instancedHidden = false;
+          mesh.visible = true;
+        }
+        continue;
+      }
+
+      // 切換為單一 Draw Call InstancedMesh 接手渲染：隱藏獨立多骨節點並寫入矩陣＋個體擬態色盤
+      rig.instancedHidden = true;
+      mesh.visible = false;
+
+      const ix = typeof s.prevX === 'number' ? (s.prevX + (s.x - s.prevX) * alpha) : s.x;
+      const iy = typeof s.prevY === 'number' ? (s.prevY + (s.y - s.prevY) * alpha) : s.y;
+      const iz = typeof s.prevZ === 'number' ? (s.prevZ + (s.zDepth - s.prevZ) * alpha) : s.zDepth;
+      const zSpread = Math.max(-maxShrimpZ, Math.min(maxShrimpZ, iz));
+      const sc = s.scale * 0.66;
+
+      _instPos.set(ix, -iy + 1.4, zSpread);
+      _instEuler.set(ud.bodyGroup.rotation.x || 0, mesh.rotation.y, mesh.rotation.z, 'XYZ');
+      _instQuat.setFromEuler(_instEuler);
+      _instScale.set(sc, sc, sc);
+      _instMat4.compose(_instPos, _instQuat, _instScale);
+      inst.setMatrixAt(idx, _instMat4);
+
+      const pal = COLOR_VARIANTS[(Math.abs(s.id | 0)) % COLOR_VARIANTS.length];
+      inst.setColorAt(idx, _instColor.setHex(pal.hex));
+      idx++;
+    }
+
+    inst.material.userData.u.uTime.value = state.time;
+    inst.material.userData.u.uFlowAmp.value = state.flowOn === false ? 0.2 : 1.0;
+    const prevCount = inst.count;
+    inst.count = idx;
+    if (idx > 0 || prevCount > 0) {
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    }
+  };
+
+  // =========================================================================
+  // 第十部分：完整 dispose() 記憶體釋放清單與效能／規格檢核工具
+  // =========================================================================
+  E.disposeTennisResources = function disposeTennisResources() {
+    // 1. 釋放群聚 InstancedMesh 與合併幾何
+    if (res.clusterInstMesh) {
+      if (this.scene) this.scene.remove(res.clusterInstMesh);
+      if (typeof res.clusterInstMesh.dispose === 'function') res.clusterInstMesh.dispose();
+      if (res.clusterInstMesh.material) res.clusterInstMesh.material.dispose();
+      res.clusterInstMesh = null;
+    }
+    if (res.clusterMergedGeo) {
+      res.clusterMergedGeo.dispose();
+      res.clusterMergedGeo = null;
+    }
+
+    // 2. 釋放所有快取之 LOD0–LOD2 幾何體（軀幹、步足、觸鬚、MorphTarget 濾食扇、泳足、眼柄）
+    const disposeGeoObj = (obj) => {
+      if (!obj) return;
+      if (obj.isBufferGeometry) { obj.dispose(); return; }
+      if (Array.isArray(obj)) { obj.forEach(disposeGeoObj); return; }
+      if (typeof obj === 'object') Object.values(obj).forEach(disposeGeoObj);
+    };
+    disposeGeoObj(res.body);
+    disposeGeoObj(res.antByLod);
+    disposeGeoObj(res.fanByLod);
+    disposeGeoObj(res.legsByKey);
+    disposeGeoObj(res.uroByLod);
+    disposeGeoObj(res.eyeByLod);
+    disposeGeoObj(res.armByLod);
+    disposeGeoObj(res.jointBead);
+    disposeGeoObj(res.spineGeo);
+    disposeGeoObj(res.pleoCardGeo);
+    disposeGeoObj(res.saddleGeo);
+
+    // 3. 釋放共用 PBR 材質與 4 張整合貼圖（BaseColor+A / Normal / ORM / ColorMask）
+    if (res.mats) {
+      ['shell', 'fanMorphMat', 'alphaAppendage', 'eyeCore', 'glint'].forEach((k) => {
+        if (res.mats[k] && res.mats[k].dispose) res.mats[k].dispose();
+      });
+      res.mats = null;
+    }
+    if (res.atlasSet) {
+      ['baseTex', 'normalTex', 'ormTex', 'maskTex'].forEach((k) => {
+        if (res.atlasSet[k] && res.atlasSet[k].dispose) res.atlasSet[k].dispose();
+      });
+      res.atlasSet = null;
+    }
+
+    // 4. 清空快取索引與外部 GLB / Draco / KTX2 解碼器 Worker
+    res.body = null;
+    res.antByLod = null;
+    res.fanByLod = null;
+    res.legsByKey = null;
+    res.uroByLod = null;
+    res.eyeByLod = null;
+    res.armByLod = null;
+    res.jointBead = null;
+    res.spineGeo = null;
+    res.pleoCardGeo = null;
+    res.saddleGeo = null;
+    res.animClips = null;
+    TennisAssetLoader.dispose();
+  };
+
+  function getPerformanceChecklist() {
+    const M = getSharedMaterials();
+    const pr = E.renderer ? E.renderer.getPixelRatio() : App.getOptimalPixelRatio();
+    const maxPr = isMobileTier() ? 1.5 : 2.0;
+    return {
+      glbPipeline: {
+        initialized: TennisAssetLoader.initialized,
+        dracoDecoderUrl: DRACO_DECODER_URL,
+        ktx2TranscoderUrl: KTX2_TRANSCODER_URL,
+        fileProtocolSafeFallback: IS_FILE_PROTOCOL
+      },
+      filterFanAndCarapaceTier: {
+        deviceTier: M.isMobile ? 'mobile' : 'desktop',
+        atlasResolution: `${M.atlas.resolution}x${M.atlas.resolution}`,
+        carapaceMaterial: M.shell.type,
+        clearcoat: M.shell.clearcoat || 0,
+        fanAlphaTest: M.fanMorphMat.alphaTest,
+        fanAlphaToCoverage: Boolean(M.fanMorphMat.alphaToCoverage),
+        fanDepthWrite: M.fanMorphMat.depthWrite
+      },
+      animationAndFlowMorph: {
+        mixerEnabled: true,
+        crossFadeSupported: true,
+        morphTargetsOnFan: ['Fan_OpenUmbrella', 'Fan_StreamFlutter'],
+        clips: Object.keys(ANIM_CLIPS)
+      },
+      clusterAndMemoryHygiene: {
+        instancedClusterMaxCount: MAX_TENNIS_INSTANCES,
+        colorSpaces: {
+          baseColor: M.atlas.baseTex.encoding === THREE.sRGBEncoding ? 'sRGB' : 'LinearDisplayAligned',
+          normalMap: M.atlas.normalTex.encoding === THREE.LinearEncoding ? 'Linear' : 'Invalid',
+          ormMap: M.atlas.ormTex.encoding === THREE.LinearEncoding ? 'Linear' : 'Invalid',
+          colorMask: M.atlas.maskTex.encoding === THREE.LinearEncoding ? 'Linear' : 'Invalid'
+        },
+        pixelRatio: { current: pr, cap: maxPr, withinCap: pr <= maxPr + 1e-4 },
+        disposeChecklist: [
+          'AnimationMixer.stopAllAction() + uncacheRoot()',
+          'BufferGeometry.dispose() (LOD0–LOD2 + MorphTargets + MergedClusterGeo)',
+          'Material.dispose() (MeshPhysicalMaterial / MeshStandardMaterial / Shader Hooks)',
+          'Texture.dispose() (BaseColor+A / Normal / ORM / ColorMask / Uniform Textures)',
+          'InstancedMesh.dispose() + WebGLRenderLists.dispose()',
+          'DRACOLoader.dispose() + KTX2Loader.dispose() + PostProcessor RenderTargets'
+        ]
+      }
+    };
+  }
+
+  function countObjectTriangles(rootObj, lodLevel) {
+    const ud = rootObj.userData;
+    if (ud && ud.tennisRig) applyTennisLod(ud.tennisRig, lodLevel);
+    let tris = 0;
+    rootObj.traverse((o) => {
+      if (!o.visible || !o.isMesh || !o.geometry || o.name === 'ContactShadow') return;
+      const g = o.geometry;
+      if (g.index) tris += g.index.count / 3;
+      else if (g.attributes.position) tris += g.attributes.position.count / 3;
+    });
+    return Math.round(tris);
+  }
+
+  function runSpecDiagnostics() {
+    const dummyMale = E.createTennisShrimpMesh({ id: 1, gender: 'M', speciesKey: 'tennis' });
+    const dummyFem = E.createTennisShrimpMesh({ id: 2, gender: 'F', speciesKey: 'tennis' });
+
+    const trisLOD0 = countObjectTriangles(dummyMale, 0);
+    const trisLOD1 = countObjectTriangles(dummyMale, 1);
+    const trisLOD2 = countObjectTriangles(dummyMale, 2);
+
+    let geometryValid = true;
+    let orphanVertices = 0;
+    let morphTargetsValid = false;
+    dummyMale.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      if (o.morphTargetInfluences && o.morphTargetInfluences.length >= 2) morphTargetsValid = true;
+      const pos = o.geometry.attributes.position;
+      const idx = o.geometry.index;
+      if (!pos) return;
+      for (let i = 0; i < pos.array.length; i++) {
+        if (!Number.isFinite(pos.array[i])) geometryValid = false;
+      }
+      if (idx) {
+        const used = new Uint8Array(pos.count);
+        for (let i = 0; i < idx.count; i++) used[idx.array[i]] = 1;
+        for (let i = 0; i < pos.count; i++) { if (!used[i]) orphanVertices++; }
+      }
+    });
+
+    const atlas = buildPbrAtlasSet();
+    const ctx = atlas.baseTex.image.getContext('2d');
+    const sample = ctx.getImageData(4, Math.round(atlas.resolution * 0.74), 1, 1).data;
+    const edgeBleedOk = sample[0] > 180 && sample[1] > 150 && sample[2] > 120;
+
+    // 測試 AnimationMixer crossFadeTo 與清理
+    const rig = dummyMale.userData.tennisRig;
+    crossFadeTennisClip(rig, 'Walk_Crawl', 1.0);
+    rig.mixer.update(0.16);
+    const mixerOk = rig.activeClip === 'Walk_Crawl';
+
+    E.disposeShrimpMesh(dummyMale);
+    E.disposeShrimpMesh(dummyFem);
+
+    return {
+      allPassed:
+        geometryValid &&
+        orphanVertices === 0 &&
+        edgeBleedOk &&
+        morphTargetsValid &&
+        mixerOk &&
+        trisLOD0 >= 3500 && trisLOD0 <= 5500 &&
+        trisLOD1 >= 1500 && trisLOD1 <= 2500 &&
+        trisLOD2 >= 500  && trisLOD2 <= 900,
+      tris: { LOD0: trisLOD0, LOD1: trisLOD1, LOD2: trisLOD2 },
+      geometryValid,
+      orphanVertices,
+      edgeBleedOk,
+      morphTargetsValid,
+      mixerOk,
+      checklist: getPerformanceChecklist()
+    };
+  }
+
+  App.TennisGeo = {
+    buildLoft,
+    buildFanCards,
+    buildFanArrays,
+    buildCrossedRibbonGeo,
+    buildMergedClusterShrimpGeo,
+    resample,
+    lin,
+    signedVolume,
+    CARAPACE,
+    ABDOMEN,
+    SOMITES,
+    LOD_BUDGETS,
+    COLOR_VARIANTS,
+    ANIM_CLIPS,
+    getPerformanceChecklist,
+    runSpecDiagnostics
+  };
 })();

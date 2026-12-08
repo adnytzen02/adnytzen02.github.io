@@ -202,9 +202,20 @@
       if (this.behavior === 'dash') return '受水波驚擾，向後彈射迴避中';
       if (this.behavior === 'seek') return '循水底氣味沿底床緩步爬向玻璃餵食皿';
       if (this.speciesKey === 'tennis') {
-        if (this.behavior === 'pelletGraze') return '低頭以扇狀螯來回掃撿蝦糧碎屑';
-        if (this.behavior === 'woodClimb') return '停棲於沉木枝頭，張開兩對扇狀螯迎流濾食';
-        if (this.behavior === 'graze') return '張開兩對「網球拍」扇狀螯，迎著水流濾食懸浮微粒';
+        if (this.behavior === 'dash') return '受驚瞬間屈腹捲尾向後彈射倒游，展扇滑行著陸';
+        if (this.behavior === 'swim' || this.isMidWaterApproach) return '收攏濾食扇、展開五葉尾扇於水流中滑行著陸';
+        if (this.behavior === 'walk' || this.behavior === 'seek') return '濾食扇半收於胸前，後三對步足抓附岩木緩步爬行';
+        if (this.behavior === 'caveHangout' && this.cavePart === 'inside') return '壓低重心、收攏觸鬚與濾食扇隱蔽於岩石樹洞縫隙';
+        if (this.behavior === 'pelletGraze' || state.flowOn === false) return '低頭以半收合濾食扇輕掃底床有機碎屑與蝦糧';
+        if (this.behavior === 'woodClimb') {
+          const movingOnWood = Math.abs((this.woodTargetT ?? 0.5) - (this.woodT ?? 0.5)) > 0.04;
+          return movingOnWood
+            ? '濾食扇半收於胸前，沿沉木枝幹緩步爬向急流處'
+            : '緊抓沉木迎著水流，張開傘狀濾食扇交替收合送入口器';
+        }
+        if (this.tennisAnimClip === 'Idle_Cling') return '後三對步足緊抓岩木原地待機，隨水流微微起伏';
+        if (this.tennisAnimClip === 'Hide_Tuck') return '壓低重心、收攏觸鬚與濾食扇躲藏於岩石陰影處';
+        return '面向水流張開傘狀濾食扇，左右交替收攏送入口中濾食';
       }
       if (this.behavior === 'pelletGraze') return '圍聚於玻璃餵食皿旁，以雙螯細細抱食軟化蝦糧';
       if (this.behavior === 'woodClimb') {
@@ -601,6 +612,13 @@
             const maxStepY = sp.speed * 0.95 * dt;
             this.y += Math.max(-maxStepY, Math.min(maxStepY, dropGap * Math.min(1, dt * 6)));
             this.bodyAngle *= Math.pow(0.05, dt);
+            // 網球蝦迎流濾食習性：百合管水流開啟時，停棲原地會逐漸轉向迎著右方來流（+X 方向）張扇濾食
+            if (this.speciesKey === 'tennis' && state.flowOn !== false) {
+              this.facing = 1;
+              if (typeof this.customYaw !== 'number') {
+                this.customYaw = ((this.id % 5) - 2) * 0.11;
+              }
+            }
             this.legPhase += dt * 9;
             this.stateTimer -= dt;
           }
@@ -616,16 +634,29 @@
             let roll = Math.random();
             let tennisStay = false;
             if (this.speciesKey === 'tennis') {
-              // 網球蝦體型大、以濾食為主：偏好停在沉木上或原地張扇，不鑽莫絲、不爬細葉水草
+              // 網球蝦棲息於急流岩石與流木區：偏好攀上沉木迎流濾食、原地抓附岩塊濾食，偶爾躲入樹洞石縫隱蔽，不鑽細軟莫絲或細葉草
               const tr = Math.random();
-              if ((hasValleyWoods || decorWoods.length > 0) && tr < 0.42) roll = 0.20;
-              else if (tr < 0.80) tennisStay = true;
-              else if (tr < 0.93) roll = 0.93;
+              if ((hasValleyWoods || decorWoods.length > 0) && tr < 0.44) roll = 0.20;
+              else if (caves.length > 0 && tr < 0.54) {
+                const chosenCave = caves[Math.floor(Math.random() * caves.length)];
+                this.behavior = 'caveHangout';
+                this.caveDecorId = chosenCave.id;
+                this.cavePart = 'inside';
+                this.isInverted = false;
+                this.stateTimer = 7.5 + Math.random() * 6.0;
+                return;
+              } else if (tr < 0.82) tennisStay = true;
+              else if (tr < 0.94) roll = 0.93;
               else roll = 0.97;
             }
 
             if (tennisStay) {
-              this.stateTimer = 6 + Math.random() * 7;
+              this.stateTimer = 6.5 + Math.random() * 7.5;
+              // 水流開啟時，網球蝦會自動轉身面向水流來向（百合管由右向左出水，迎流即朝向 +X 右上方）
+              if (state.flowOn !== false) {
+                this.facing = 1;
+                this.customYaw = (Math.random() - 0.5) * 0.36;
+              }
             } else if (roll < 0.09) {
               this.behavior = 'spongeGraze';
               const angles = [Math.PI * 0.95, Math.PI * 0.72, Math.PI * 0.5, Math.PI * 0.25, 0.08];

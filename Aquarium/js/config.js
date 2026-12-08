@@ -123,11 +123,11 @@
     tennis: {
       id: 'tennis',
       name: '網球蝦',
-      tag: 'Atyopsis spinipes · 附刺擬匙指蝦 · 扇狀濾食螯',
+      tag: 'Atyopsis moluccensis · 木紋／金背網球蝦 · 傘狀濾食扇',
       dotColor: '#8a4a2e',
-      speed: 30,
-      // 成體約 5–6cm，約為米蝦的 2 倍以上
-      sizeRange: [1.85, 2.20]
+      speed: 28,
+      // 成體約 6–10cm（臺灣原生附刺約 8cm、摩鹿加木紋可達 10cm），顯著大於一般米蝦
+      sizeRange: [1.90, 2.28]
     }
   };
 
