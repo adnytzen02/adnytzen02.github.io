@@ -143,6 +143,26 @@
         this.renderer.setPixelRatio(App.getOptimalPixelRatio());
         this.renderer.setClearColor(0x000000, 0);
 
+        // WebGL 畫面遺失（手機切到背景太久、顯示卡重置）：先暫停繪製並允許瀏覽器恢復；
+        // 恢復後 three.js 會自動重新上傳貼圖與幾何，這裡再整個重建一次場景，避免殘缺
+        this.contextLost = false;
+        canvas3D.addEventListener('webglcontextlost', (evt) => {
+          evt.preventDefault();
+          this.contextLost = true;
+          if (typeof App.onGLContextLost === 'function') App.onGLContextLost();
+        }, false);
+        canvas3D.addEventListener('webglcontextrestored', () => {
+          this.contextLost = false;
+          let ok = true;
+          try {
+            this.rebuildEnvironment3D();
+          } catch (err) {
+            ok = false;
+            console.error('WebGL 恢復後重建場景失敗', err);
+          }
+          if (typeof App.onGLContextRestored === 'function') App.onGLContextRestored(ok);
+        }, false);
+
         // 初始化網球蝦 GLB / Draco / KTX2 非同步載入管線（本機 file:// 自動靜默使用內建程序化模型，絕不報錯）
         if (App.TennisAssetLoader && typeof App.TennisAssetLoader.initLoaders === 'function') {
           App.TennisAssetLoader.initLoaders(this.renderer);
@@ -4807,7 +4827,7 @@
     },
 
     syncAndRender(renderAlpha = 1.0) {
-      if (!this.enabled || !this.renderer || !this.scene) return;
+      if (!this.enabled || !this.renderer || !this.scene || this.contextLost) return;
       const alpha = typeof renderAlpha === 'number' ? renderAlpha : (state.renderAlpha ?? 1.0);
       this.updateThemeLighting(state.lightMode);
 

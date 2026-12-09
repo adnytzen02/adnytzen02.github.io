@@ -5,7 +5,7 @@
   <!-- 宣告頁面自己處理淺／深色：瀏覽器的「網頁強制深色」（例如 Brave 夜間模式）就不會再把音樂盒的淺色版也染暗 -->
   <meta name="color-scheme" content="light dark" />
   <!-- 不鎖縮放：低視力使用者可以雙指放大文字；水缸畫布本身用 touch-action: none 接手雙指縮放與旋轉 -->
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#091513" />
   <title>侘寂水草裸缸 Nature Aquascape v3.0 — ADA 微距攝影賞蝦缸</title>
   <meta name="description" content="在瀏覽器裡照顧一缸 3D 水草蝦缸：投餵、換水、修剪水草，看觀賞蝦成長、抱卵、孵出小蝦；也能自由造景，用網址分享給朋友。" />
@@ -27,7 +27,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png" />
   <link rel="manifest" href="./assets/site.webmanifest" />
   <!-- ?v= 是版本號：GitHub Pages 會讓瀏覽器快取檔案約 10 分鐘，改版時更新這個號碼，瀏覽器就會抓新檔案，不會出現新 HTML 配舊 JS -->
-  <link rel="stylesheet" href="./css/ada.css?v=20261208j" />
+  <link rel="stylesheet" href="./css/ada.css?v=20261209c" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
 </head>
@@ -203,7 +203,7 @@
       </aside>
 
       <!-- 極簡輕提示 -->
-      <div class="toast" id="toast">滑鼠靜置時介面將自動隱去，滾輪可體驗 f/2.8 淺景深微距賞蝦</div>
+      <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true">滑鼠靜置時介面將自動隱去，滾輪可體驗 f/2.8 淺景深微距賞蝦</div>
 
       <!-- 自由造景編輯器：造景槽、構圖範本、主景與造景物件、選取物件的工具 -->
       <div class="floating-popover decor-studio" id="decorPanel" role="region" aria-label="自由造景編輯器">
@@ -515,12 +515,42 @@
           <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><path d="M9.6 2.5 6.8 7.3M13.5 6.8H8M11.2 12.8 8.5 8M6.4 13.5l2.8-4.8M2.5 9.2H8M4.8 3.2 7.5 8"/></svg>
           <span class="btn-label">散景：f/2.8</span>
         </button>
+        <button type="button" class="pill-btn" id="shrimpListBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="shrimpListPanel">
+          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h8M6 8h8M6 12h8"/><circle cx="2.8" cy="4" r="0.9"/><circle cx="2.8" cy="8" r="0.9"/><circle cx="2.8" cy="12" r="0.9"/></svg>
+          <span class="btn-label">蝦子清單</span>
+        </button>
         <span class="popover-sep"></span>
         <button type="button" class="pill-btn danger-text" id="resetBtn">
           <svg class="btn-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.8 6.5A5 5 0 0 0 4 4.8L2.8 6M3.2 9.5A5 5 0 0 0 12 11.2l1.2-1.2"/><path d="M2.8 3.2V6h2.8M13.2 12.8V10h-2.8"/></svg>
           <span>重新翻缸</span>
         </button>
       </div>
+
+      <!-- 蝦子清單：缸裡每一隻蝦的名稱、性別、成長、健康與營養；點一下打開微距資訊卡，也能直接跟拍 -->
+      <section class="shrimp-list-panel" id="shrimpListPanel" role="dialog" aria-labelledby="shrimpListTitle" hidden>
+        <header class="sl-head">
+          <div>
+            <h2 class="sl-title" id="shrimpListTitle">蝦子清單</h2>
+            <p class="sl-count" id="shrimpListCount" aria-live="polite">0 隻</p>
+          </div>
+          <button type="button" class="card-close" id="shrimpListCloseBtn" aria-label="關閉蝦子清單">&times;</button>
+        </header>
+        <div class="sl-tools">
+          <div class="sl-filters" id="shrimpListFilters" role="group" aria-label="依品種篩選"></div>
+          <label class="sl-sort">
+            <span>排序</span>
+            <select id="shrimpListSort">
+              <option value="id">放入順序</option>
+              <option value="species">品種</option>
+              <option value="name">名稱</option>
+              <option value="health">健康（低→高）</option>
+              <option value="nutrition">營養（低→高）</option>
+            </select>
+          </label>
+        </div>
+        <ul class="sl-list" id="shrimpListUl"></ul>
+        <p class="sl-empty" id="shrimpListEmpty" hidden>缸裡還沒有蝦。按下方「放入蝦」，挑一個品種放進來。</p>
+      </section>
 
       <!-- 背景音樂播放清單面板（YouTube）
            水族箱畫面：底部彈出的小面板；電視牆畫面：整個面板展開成全螢幕的音樂盒
@@ -750,19 +780,20 @@
     </div>
   </main>
 
-  <script src="./js/config.js?v=20261208j"></script>
-  <script src="./js/audio.js?v=20261208j"></script>
-  <script src="./js/physics.js?v=20261208j"></script>
-  <script src="./js/shaders.js?v=20261208j"></script>
-  <script src="./js/blackrock.js?v=20261208j"></script>
-  <script src="./js/ada3d.js?v=20261208j"></script>
-  <script src="./js/tennis3d.js?v=20261208j"></script>
-  <script src="./js/smarttank.js?v=20261208j"></script>
-  <script src="./js/nebula.js?v=20261208j"></script>
-  <script src="./js/shrimp.js?v=20261208j"></script>
-  <script src="./js/eco.js?v=20261208j"></script>
-  <script src="./js/main.js?v=20261208j"></script>
-  <script src="./js/scape.js?v=20261208j"></script>
-  <script src="./js/music.js?v=20261208j"></script>
+  <script src="./js/config.js?v=20261209c"></script>
+  <script src="./js/audio.js?v=20261209c"></script>
+  <script src="./js/physics.js?v=20261209c"></script>
+  <script src="./js/shaders.js?v=20261209c"></script>
+  <script src="./js/blackrock.js?v=20261209c"></script>
+  <script src="./js/ada3d.js?v=20261209c"></script>
+  <script src="./js/tennis_textures.js?v=20261209c"></script>
+  <script src="./js/tennis3d.js?v=20261209c"></script>
+  <script src="./js/smarttank.js?v=20261209c"></script>
+  <script src="./js/nebula.js?v=20261209c"></script>
+  <script src="./js/shrimp.js?v=20261209c"></script>
+  <script src="./js/eco.js?v=20261209c"></script>
+  <script src="./js/main.js?v=20261209c"></script>
+  <script src="./js/scape.js?v=20261209c"></script>
+  <script src="./js/music.js?v=20261209c"></script>
 </body>
 </html>

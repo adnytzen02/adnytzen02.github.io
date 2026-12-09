@@ -152,6 +152,7 @@
   let pickerOpen = false;
   let viewPanelOpen = false;
   let settingsOpen = false;
+  let shrimpListOpen = false; // 設定 → 蝦子清單
   let waterPanelOpen = false;
   let dockMoreOpen = false;
 
@@ -201,6 +202,7 @@
     settingsToggleBtn.setAttribute('aria-expanded', 'false');
     if (waterPanelOpen) setWaterPanelOpen(false);
     if (dockMoreOpen) setDockMoreOpen(false);
+    if (shrimpListOpen) setShrimpListOpen(false, false);
     if (App.MusicPlayer) App.MusicPlayer.close();
     syncToggleButtons();
   }
@@ -3161,6 +3163,273 @@
     settingsToggleBtn.setAttribute('aria-expanded', settingsOpen ? 'true' : 'false');
   });
 
+  // ---------- 蝦子清單（設定 → 蝦子清單） ----------
+  // 列出缸裡每一隻蝦：品種色點、名稱、性別、成長、狀態、健康與營養；點一列打開微距資訊卡，「跟拍」直接鎖定鏡頭。
+  // 清單開著時每 0.6 秒更新一次數值（不是每幀），蝦的數量或篩選、排序改變時才重建列表。
+  const shrimpListBtn = document.getElementById('shrimpListBtn');
+  const shrimpListPanel = document.getElementById('shrimpListPanel');
+  const shrimpListUl = document.getElementById('shrimpListUl');
+  const shrimpListCount = document.getElementById('shrimpListCount');
+  const shrimpListEmpty = document.getElementById('shrimpListEmpty');
+  const shrimpListFilters = document.getElementById('shrimpListFilters');
+  const shrimpListSort = document.getElementById('shrimpListSort');
+  const shrimpListCloseBtn = document.getElementById('shrimpListCloseBtn');
+  let shrimpListTimer = 0;
+  let shrimpListFilter = 'all';
+  let shrimpListSig = '';
+  const slRows = new Map(); // 蝦 id → 這一列的元素
+
+  function shrimpListSorted() {
+    const list = state.shrimps.filter((s) => shrimpListFilter === 'all' || s.speciesKey === shrimpListFilter);
+    const key = shrimpListSort ? shrimpListSort.value : 'id';
+    const spOrder = Object.keys(SPECIES);
+    const byName = (a, b) => a.getDisplayName().localeCompare(b.getDisplayName(), 'zh-Hant');
+    if (key === 'name') list.sort(byName);
+    else if (key === 'species') list.sort((a, b) => (spOrder.indexOf(a.speciesKey) - spOrder.indexOf(b.speciesKey)) || (a.id - b.id));
+    else if (key === 'health') list.sort((a, b) => (a.health - b.health) || (a.id - b.id));
+    else if (key === 'nutrition') list.sort((a, b) => (a.nutrition - b.nutrition) || (a.id - b.id));
+    else list.sort((a, b) => a.id - b.id);
+    return list;
+  }
+
+  // 品種篩選鈕：只列出缸裡現有的品種，附上數量
+  function renderShrimpListFilters() {
+    const counts = new Map();
+    for (const s of state.shrimps) counts.set(s.speciesKey, (counts.get(s.speciesKey) || 0) + 1);
+    if (shrimpListFilter !== 'all' && !counts.has(shrimpListFilter)) shrimpListFilter = 'all';
+    const sig = [...counts.entries()].map(([k, n]) => `${k}:${n}`).join('|') + '#' + shrimpListFilter;
+    if (shrimpListFilters.dataset.sig === sig) return;
+    shrimpListFilters.dataset.sig = sig;
+    shrimpListFilters.textContent = '';
+    const mk = (key, label, dot, n) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sl-chip';
+      b.dataset.species = key;
+      b.setAttribute('aria-pressed', shrimpListFilter === key ? 'true' : 'false');
+      if (dot) {
+        const d = document.createElement('span');
+        d.className = 'sl-dot';
+        d.style.background = dot;
+        d.setAttribute('aria-hidden', 'true');
+        b.appendChild(d);
+      }
+      b.appendChild(document.createTextNode(`${label} ${n}`));
+      shrimpListFilters.appendChild(b);
+    };
+    mk('all', '全部', null, state.shrimps.length);
+    for (const key of Object.keys(SPECIES)) {
+      if (counts.has(key)) mk(key, SPECIES[key].name, SPECIES[key].dotColor, counts.get(key));
+    }
+  }
+
+  function buildShrimpRow(s) {
+    const li = document.createElement('li');
+    li.className = 'sl-item';
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'sl-row';
+    row.dataset.id = String(s.id);
+    row.innerHTML = '<span class="sl-dot" aria-hidden="true"></span><span class="sl-name"></span><span class="sl-warn" hidden></span>' +
+      '<span class="sl-sub"></span>' +
+      '<span class="sl-bars"><span class="sl-bar">健康<span class="sl-track"><span class="sl-fill sl-hp"></span></span><span class="sl-hp-t"></span></span>' +
+      '<span class="sl-bar">營養<span class="sl-track"><span class="sl-fill sl-nu"></span></span><span class="sl-nu-t"></span></span></span>';
+    // 右側動作：上「跟拍」、下「送養」（送養要按兩次確認，和資訊卡上的送養一樣）
+    const actions = document.createElement('div');
+    actions.className = 'sl-actions';
+    const follow = document.createElement('button');
+    follow.type = 'button';
+    follow.className = 'sl-follow';
+    follow.dataset.id = String(s.id);
+    const rehome = document.createElement('button');
+    rehome.type = 'button';
+    rehome.className = 'sl-rehome';
+    rehome.dataset.id = String(s.id);
+    rehome.textContent = '送養';
+    rehome.addEventListener('blur', () => disarmListRehome(rehome));
+    actions.append(follow, rehome);
+    li.append(row, actions);
+    const r = {
+      li, row, follow, rehome,
+      dot: row.querySelector('.sl-dot'), name: row.querySelector('.sl-name'), warn: row.querySelector('.sl-warn'),
+      sub: row.querySelector('.sl-sub'), hp: row.querySelector('.sl-hp'), hpT: row.querySelector('.sl-hp-t'),
+      nu: row.querySelector('.sl-nu'), nuT: row.querySelector('.sl-nu-t'), cache: {}
+    };
+    slRows.set(s.id, r);
+    return r;
+  }
+
+  const slSet = (r, key, val, fn) => { if (r.cache[key] !== val) { r.cache[key] = val; fn(val); } };
+  function updateShrimpRow(r, s) {
+    const sp = SPECIES[s.speciesKey];
+    const name = s.getDisplayName();
+    slSet(r, 'dot', sp.dotColor, (v) => { r.dot.style.background = v; });
+    slSet(r, 'name', name, (v) => { r.name.textContent = v; });
+    const gender = s.gender === 'F' ? '母 ♀' : '公 ♂';
+    const grade = s.crystalGrade && CRYSTAL_GRADES[s.crystalGrade] ? ` · ${CRYSTAL_GRADES[s.crystalGrade].label}` : '';
+    const growth = s.growth < 1 ? `（${Math.floor(s.growth * 100)}%）` : '';
+    const sub = `${sp.name} · ${gender}${grade} · ${s.getGrowthStage()}${growth} · ${s.getStatusLabel()}`;
+    slSet(r, 'sub', sub, (v) => { r.sub.textContent = v; });
+    const hp = Math.round(s.health);
+    const nu = Math.round(s.nutrition);
+    slSet(r, 'hp', hp, (v) => {
+      r.hp.style.width = `${v}%`;
+      r.hp.style.background = v < 35 ? '#f08c7d' : (v < 60 ? '#f2c46b' : '#6be8b5');
+      r.hpT.textContent = `${v}%`;
+    });
+    slSet(r, 'nu', nu, (v) => {
+      r.nu.style.width = `${v}%`;
+      r.nu.style.background = v < 25 ? '#f08c7d' : '#6be8b5';
+      r.nuT.textContent = `${v}%`;
+    });
+    // 需要注意的狀態：虛弱、抱卵
+    let warn = '';
+    if (s.health < 60) warn = '虛弱';
+    else if (s.eggs > 0) warn = '抱卵';
+    slSet(r, 'warn', warn, (v) => { r.warn.hidden = !v; r.warn.textContent = v; });
+    const cur = state.selectedShrimpId === s.id ? 'true' : 'false';
+    slSet(r, 'cur', cur, (v) => { r.row.setAttribute('aria-current', v); });
+    const fol = isFollowing(s.id);
+    slSet(r, 'fol', fol, (v) => {
+      r.follow.setAttribute('aria-pressed', v ? 'true' : 'false');
+      r.follow.textContent = v ? '停止跟拍' : '跟拍';
+      r.follow.setAttribute('aria-label', `${v ? '停止跟拍' : '微距跟拍'}${name}`);
+    });
+    if (!r.rehome.dataset.armed) slSet(r, 'rh', name, (v) => { r.rehome.setAttribute('aria-label', `送養${v}`); });
+    // 報讀名稱不放即時動作（每幾秒就變），避免螢幕報讀器停在這列時一直重念；動作文字仍顯示在畫面上
+    const stable = `${name}，${sp.name}，${gender}${grade}，${s.getGrowthStage()}，健康 ${hp}%，營養 ${nu}%${warn ? `，${warn}` : ''}`;
+    slSet(r, 'label', stable, (v) => { r.row.setAttribute('aria-label', v); });
+  }
+
+  function disarmListRehome(btn) {
+    if (!btn || !btn.dataset.armed) return;
+    clearTimeout(Number(btn.dataset.armed));
+    delete btn.dataset.armed;
+    btn.textContent = '送養';
+    btn.classList.remove('armed');
+  }
+
+  // 清單上的送養：第一次按變成「確定？」（4 秒內再按一次才送養）
+  function listRehome(btn, shrimp) {
+    if (!App.Eco) return;
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = String(setTimeout(() => disarmListRehome(btn), 4000));
+      btn.textContent = '確定？';
+      btn.classList.add('armed');
+      btn.setAttribute('aria-label', `確定送養${shrimp.getDisplayName()}？再按一次`);
+      App.showToast(`再按一次「確定？」：${shrimp.getDisplayName()} 會離開這個缸`, 3200);
+      return;
+    }
+    disarmListRehome(btn);
+    // 焦點移到下一列（沒有下一列就移到上一列或關閉鈕），鍵盤使用者不會掉到頁面最上面
+    const li = btn.closest('.sl-item');
+    const nextLi = li && (li.nextElementSibling || li.previousElementSibling);
+    const wasSelected = state.selectedShrimpId === shrimp.id;
+    const name = App.Eco.rehome(shrimp.id);
+    if (wasSelected) closeShrimpCard();
+    if (name) App.showToast(`已把 ${name} 送養給喜歡蝦的朋友，缸裡多了一點空間`, 3200);
+    refreshShrimpList(true);
+    const nextBtn = nextLi && nextLi.isConnected ? nextLi.querySelector('.sl-rehome') : null;
+    (nextBtn || shrimpListCloseBtn).focus();
+  }
+
+  function refreshShrimpList(force = false) {
+    if (!shrimpListOpen) return;
+    renderShrimpListFilters();
+    const list = shrimpListSorted();
+    const total = state.shrimps.length;
+    const countText = shrimpListFilter === 'all'
+      ? `${total} 隻 / 上限 ${App.MAX_SHRIMPS} 隻`
+      : `${list.length} 隻 ${SPECIES[shrimpListFilter].name}（全缸 ${total} 隻）`;
+    if (shrimpListCount.textContent !== countText) shrimpListCount.textContent = countText;
+    shrimpListEmpty.hidden = total > 0;
+    // 排序依據的數值會變，所以順序也一起比對；順序或成員改變才重排列表
+    const sig = list.map((s) => s.id).join(',');
+    if (force || sig !== shrimpListSig) {
+      shrimpListSig = sig;
+      const alive = new Set(list.map((s) => s.id));
+      for (const [id, r] of slRows) if (!alive.has(id)) { r.li.remove(); slRows.delete(id); }
+      for (const s of list) {
+        const r = slRows.get(s.id) || buildShrimpRow(s);
+        shrimpListUl.appendChild(r.li); // appendChild 會把已存在的列移到正確位置
+      }
+    }
+    for (const s of list) updateShrimpRow(slRows.get(s.id), s);
+  }
+
+  function setShrimpListOpen(open, focusBack = true) {
+    if (open === shrimpListOpen) return;
+    shrimpListOpen = open;
+    shrimpListPanel.hidden = !open;
+    if (shrimpListBtn) {
+      shrimpListBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      shrimpListBtn.classList.toggle('active', open);
+    }
+    clearInterval(shrimpListTimer);
+    shrimpListTimer = 0;
+    if (open) {
+      shrimpListSig = '';
+      refreshShrimpList(true);
+      shrimpListTimer = setInterval(() => refreshShrimpList(), 600);
+      setTimeout(() => shrimpListCloseBtn.focus(), 30);
+    } else if (focusBack) {
+      // 手機上「設定」收在「更多」裡，看不到時把焦點還給「更多」
+      const compact = dockMoreBtn && getComputedStyle(dockMoreBtn).display !== 'none';
+      const back = compact ? dockMoreBtn : settingsToggleBtn;
+      if (back) back.focus();
+    }
+  }
+
+  if (shrimpListBtn && shrimpListPanel) {
+    shrimpListBtn.addEventListener('click', () => {
+      const next = !shrimpListOpen;
+      closeSubPopovers(); // 設定面板收起，只留清單
+      setShrimpListOpen(next);
+    });
+    shrimpListCloseBtn.addEventListener('click', () => setShrimpListOpen(false));
+    shrimpListPanel.addEventListener('keydown', (evt) => {
+      if (evt.key === 'Escape') {
+        evt.stopPropagation();
+        setShrimpListOpen(false);
+      }
+    });
+    shrimpListFilters.addEventListener('click', (evt) => {
+      const b = evt.target.closest('.sl-chip');
+      if (!b) return;
+      shrimpListFilter = b.dataset.species;
+      refreshShrimpList(true);
+    });
+    shrimpListSort.addEventListener('change', () => refreshShrimpList(true));
+    shrimpListUl.addEventListener('click', (evt) => {
+      const btn = evt.target.closest('button[data-id]');
+      if (!btn) return;
+      const shrimp = state.shrimps.find((s) => s.id === Number(btn.dataset.id));
+      if (!shrimp) { refreshShrimpList(true); return; }
+      if (btn.classList.contains('sl-rehome')) {
+        listRehome(btn, shrimp);
+        return;
+      }
+      if (btn.classList.contains('sl-follow')) {
+        // 與資訊卡上的「微距跟拍」同一套行為
+        if (isFollowing(shrimp.id)) {
+          state.cruiseOn = false;
+          Ada3DEngine.cruiseLockId = null;
+          Ada3DEngine.targetUserZoom = 1.0;
+          syncToggleButtons();
+          syncFollowBtn();
+          App.showToast('停止跟拍，回到全景視角', 1800);
+        } else {
+          openShrimpCard(shrimp);
+          lockCruiseOn(shrimp, true);
+        }
+        SoundEngine.playLightSwitch();
+      } else {
+        openShrimpCard(shrimp);
+      }
+      refreshShrimpList();
+    });
+  }
+
   viewBtn.addEventListener('click', () => {
     if (state.mode === 'decor') setMode('observe');
     const next = !viewPanelOpen;
@@ -3361,6 +3630,33 @@
   });
 
   window.addEventListener('resize', resizeAll);
+
+  // 3D 畫面遺失／恢復的提示：5 秒內沒恢復就請使用者重新整理（模擬與存檔照常進行）
+  let glLostTimer = 0;
+  App.onGLContextLost = () => {
+    clearTimeout(toastTimer);
+    toastEl.textContent = '3D 畫面暫時中斷，正在恢復…';
+    toastEl.classList.add('show');
+    clearTimeout(glLostTimer);
+    glLostTimer = setTimeout(() => {
+      if (!Ada3DEngine.contextLost) return;
+      toastEl.textContent = '3D 畫面無法自動恢復，請重新整理頁面（缸裡的蝦和造景都已自動存檔）。';
+      saveState();
+    }, 5000);
+  };
+  App.onGLContextRestored = (ok) => {
+    clearTimeout(glLostTimer);
+    if (!ok) {
+      clearTimeout(toastTimer);
+      toastEl.textContent = '3D 畫面恢復時發生問題，請重新整理頁面（缸裡的蝦和造景都已自動存檔）。';
+      toastEl.classList.add('show');
+      saveState();
+      return;
+    }
+    resizeAll();
+    App.showToast('3D 畫面已恢復', 1800);
+  };
+
   window.addEventListener('pagehide', () => {
     PhysicsEngine.clearPellets();
     Ada3DEngine.disposeAll();
