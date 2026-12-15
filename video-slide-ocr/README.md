@@ -1,0 +1,71 @@
+# 投影片文字擷取
+
+把上課或會議影片裡的投影片，或整個資料夾的圖片辨識成文字，匯出 TXT、Markdown 或 Word（.docx）。
+這是純靜態網站，所有處理都在瀏覽器裡進行，檔案不會上傳。
+
+- **影片**：每隔幾秒截一張圖，偵測到換頁才辨識，同一頁的內容會合併。
+- **圖片資料夾**：依檔名順序（數字照大小排，2 在 10 前面；也可以改成依修改時間）逐張辨識，每張圖片一段。子資料夾也會一起處理，非圖片檔與隱藏檔會略過。辨識程式和模型都放在這個資料夾裡，不依賴外部 CDN。
+
+## 檔案結構
+
+```
+video-slide-ocr/
+├── index.html               頁面
+├── favicon.svg
+├── .nojekyll                讓 GitHub Pages 不經過 Jekyll，直接提供檔案
+├── assets/                  favicon PNG、apple-touch-icon、Open Graph 圖片
+├── css/style.css            全站樣式（含深色模式、減少動態）
+├── js/
+│   ├── main.js              主流程與介面
+│   ├── capture.js           跳到時間點截圖、換頁偵測（160×90 灰階比對）
+│   ├── folder.js            圖片資料夾：收集檔案、排序、拖放資料夾、解碼圖片
+│   ├── ocr.js               前處理、Tesseract 包裝、低信心行的單行重試
+│   ├── tesseract-worker.js  Tesseract worker 進入點（過濾無害警告）
+│   ├── text.js              去中文空格、刪雜訊行、相似度比對
+│   ├── export.js            TXT / Markdown / Word 匯出
+│   └── zip.js               產生 .docx 用的最小 ZIP 打包器
+├── vendor/
+│   ├── tesseract/           Tesseract.js 7.0.0（ESM 版與 worker）
+│   └── tesseract-core/      辨識核心（wasm，依瀏覽器支援度自動選一個）
+└── tessdata/                chi_tra、eng 模型（4.0.0_best_int，gzip）
+```
+
+## 本機預覽
+
+ES 模組和 Web Worker 不能用 `file://` 開啟，請在這個資料夾裡啟動任一個靜態伺服器：
+
+```bash
+python3 -m http.server 8000
+# 然後開啟 http://localhost:8000/
+```
+
+## 部署到 GitHub Pages
+
+1. 把整個資料夾的內容（包含 `.nojekyll`）放到倉庫根目錄，或 `docs/` 資料夾。
+2. 在倉庫的 Settings → Pages 選擇要發布的分支與資料夾。
+3. 所有路徑都是相對路徑，放在 `username.github.io/倉庫名稱/` 或使用者頁都可以運作。
+
+部署後建議把 `index.html` 裡的 `og:image` 改成完整網址（例如 `https://帳號.github.io/倉庫名稱/assets/og-image.png`），並加上 `og:url`，社群網站的預覽圖才會正確顯示。
+
+## 使用上的限制
+
+- 影片格式要瀏覽器能播放：MP4（H.264）、WebM 最穩定。HEVC（H.265）在部分瀏覽器無法解碼。
+- 圖片格式要瀏覽器能顯示：JPG、PNG、WebP、GIF、BMP。iPhone 的 HEIC 照片只有 Safari 讀得到，其他瀏覽器會列為「無法讀取」並略過。
+- 「選擇資料夾」需要桌面版瀏覽器；手機瀏覽器大多不能選資料夾，請改用「選擇圖片」多選。
+- 第一次使用要下載約 9 MB 的辨識程式和模型；模型之後存在瀏覽器的 IndexedDB，不會重複下載。
+- 辨識準確度取決於畫質與字的大小。手寫字、藝術字、很小的字容易認錯。
+
+## 更新 Tesseract.js
+
+```bash
+npm i tesseract.js @tesseract.js-data/chi_tra @tesseract.js-data/eng
+cp node_modules/tesseract.js/dist/{tesseract.esm.min.js,worker.min.js}* vendor/tesseract/
+cp node_modules/tesseract.js-core/tesseract-core-{relaxedsimd-lstm,simd-lstm,lstm}.wasm.js vendor/tesseract-core/
+cp node_modules/@tesseract.js-data/chi_tra/4.0.0_best_int/chi_tra.traineddata.gz tessdata/
+cp node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz tessdata/
+```
+
+## 授權
+
+- [Tesseract.js](https://github.com/naptha/tesseract.js)、tesseract.js-core：Apache License 2.0（授權檔在 `vendor/` 內）
+- Tesseract 訓練資料（tessdata）：Apache License 2.0
