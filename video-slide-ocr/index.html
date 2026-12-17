@@ -167,11 +167,19 @@
 
           <div class="field">
             <label for="langs">辨識語言</label>
-            <select id="langs" name="langs">
-              <option value="chi_tra+eng" selected>繁體中文＋英文</option>
-              <option value="chi_tra">只有繁體中文</option>
-              <option value="eng">只有英文</option>
+            <select id="langs" name="langs" aria-describedby="langs-help">
+              <optgroup label="橫排">
+                <option value="chi_tra+eng" selected>繁體中文＋英文</option>
+                <option value="chi_sim+eng">簡體中文＋英文</option>
+                <option value="chi_tra">只有繁體中文</option>
+                <option value="eng">只有英文</option>
+              </optgroup>
+              <optgroup label="直排（由上往下、由右往左）">
+                <option value="chi_tra_vert">繁體中文直排</option>
+                <option value="chi_sim_vert">簡體中文直排</option>
+              </optgroup>
             </select>
+            <p class="help" id="langs-help">漫畫、直式書頁請選直排；直排不會辨識英文。第一次用某個語言時會多下載約 2 MB。</p>
           </div>
 
           <div class="field field--check">
@@ -223,7 +231,7 @@
       </ol>
       <h3>圖片資料夾</h3>
       <p class="how__extra">依檔名順序逐張辨識（數字照大小排，子資料夾依名稱排在一起），也可以改成依修改時間。每張圖片各自一段，不做換頁判斷，也不合併；放大、灰階、反白等前處理和影片相同。信心偏低的行（常見於粗體大標題）會裁出來用不同大小再辨識一次，取最可靠的結果，影片模式也一樣。</p>
-      <p class="how__note">辨識準確度取決於畫質和字的大小。手寫字、藝術字或很小的字容易認錯，匯出前建議快速看過一次。第一次使用要下載約 9 MB 的辨識程式和模型，之後瀏覽器會記住。</p>
+      <p class="how__note">辨識準確度取決於畫質和字的大小。手寫字、藝術字或很小的字容易認錯，匯出前建議快速看過一次。第一次使用要下載約 9 MB 的辨識程式和模型，之後瀏覽器會記住；簡體中文和直排模型選用時才下載，每個約 2 MB。直排模式會自動分析版面，整頁漫畫也能讀，但人物和背景線條偶爾會被誤認成字。</p>
     </section>
   </main>
 

@@ -10,9 +10,10 @@ const VALID = new RegExp(`[${CJK}A-Za-z0-9]`, 'g');
 // XML 不允許的控制字元（Tesseract 偶爾會輸出換頁符號 \f）
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
-// 中文字之間的半形標點（Tesseract 常把「，」認成 " , "）換成全形
-const HALF_PUNCT = new RegExp(`([${CJK}])\\s*([,;:!?])\\s*(?=[${CJK}])`, 'g');
-const FULL = { ',': '，', ';': '；', ':': '：', '!': '！', '?': '？' };
+// 中文字後面的半形標點（Tesseract 常把「，」認成 " , "、句尾「。」認成 "."）換成全形；
+// 只處理後面接中文字或行尾的情況，英文句子不受影響
+const HALF_PUNCT = new RegExp(`([${CJK}])\\s*([,;:!?.])\\s*(?=[${CJK}]|$)`, 'g');
+const FULL = { ',': '，', ';': '；', ':': '：', '!': '！', '?': '？', '.': '。' };
 
 export function removeCjkSpaces(line) {
   // 跑兩次：重疊的情況（字 字 字）第一次只會處理一半

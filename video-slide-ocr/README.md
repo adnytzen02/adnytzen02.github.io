@@ -27,7 +27,7 @@ video-slide-ocr/
 ├── vendor/
 │   ├── tesseract/           Tesseract.js 7.0.0（ESM 版與 worker）
 │   └── tesseract-core/      辨識核心（wasm，依瀏覽器支援度自動選一個）
-└── tessdata/                chi_tra、eng 模型（4.0.0_best_int，gzip）
+└── tessdata/                chi_tra、chi_sim、chi_tra_vert、chi_sim_vert、eng 模型（4.0.0_best_int，gzip）
 ```
 
 ## 本機預覽
@@ -53,16 +53,18 @@ python3 -m http.server 8000
 - 圖片格式要瀏覽器能顯示：JPG、PNG、WebP、GIF、BMP。iPhone 的 HEIC 照片只有 Safari 讀得到，其他瀏覽器會列為「無法讀取」並略過。
 - 「選擇資料夾」需要桌面版瀏覽器；手機瀏覽器大多不能選資料夾，請改用「選擇圖片」多選。
 - 第一次使用要下載約 9 MB 的辨識程式和模型；模型之後存在瀏覽器的 IndexedDB，不會重複下載。
+- 直排（chi_tra_vert、chi_sim_vert）使用自動版面分析，可以讀整頁漫畫的直排文字，但不辨識英文；人物和背景線條偶爾會被誤認成字，相鄰對話框的文字也可能被接在同一行。
 - 辨識準確度取決於畫質與字的大小。手寫字、藝術字、很小的字容易認錯。
 
 ## 更新 Tesseract.js
 
 ```bash
-npm i tesseract.js @tesseract.js-data/chi_tra @tesseract.js-data/eng
+npm i tesseract.js @tesseract.js-data/chi_tra @tesseract.js-data/eng @tesseract.js-data/chi_sim @tesseract.js-data/chi_sim_vert @tesseract.js-data/chi_tra_vert
 cp node_modules/tesseract.js/dist/{tesseract.esm.min.js,worker.min.js}* vendor/tesseract/
 cp node_modules/tesseract.js-core/tesseract-core-{relaxedsimd-lstm,simd-lstm,lstm}.wasm.js vendor/tesseract-core/
 cp node_modules/@tesseract.js-data/chi_tra/4.0.0_best_int/chi_tra.traineddata.gz tessdata/
 cp node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz tessdata/
+# 簡體與直排：@tesseract.js-data/chi_sim、chi_sim_vert、chi_tra_vert，同樣複製 4.0.0_best_int 裡的 .gz
 ```
 
 ## 授權

@@ -23,11 +23,17 @@ const CONTRAST = 1.25;
 // 低信心的行（常見於粗體大標題）重新裁出來，用單行模式在幾種字高各辨識一次，取信心最高的
 const RETRY_BELOW = 70;
 const RETRY_HEIGHTS = [24, 40, 64];
-// Tesseract 引擎預設的版面分析模式是「單一區塊」，整頁辨識沿用它，單行重試時再切換
+// 版面分析模式：橫排沿用引擎預設的「單一區塊」；直排模型在這個模式下完全讀不出來，
+// 實測要用「自動」才能讀整頁（例如漫畫）裡的直排文字
 const PSM_PAGE = Tesseract.PSM.SINGLE_BLOCK;
+const PSM_AUTO = Tesseract.PSM.AUTO;
 const PSM_LINE = Tesseract.PSM.SINGLE_LINE;
 
+/** 語言代碼含 _vert（chi_tra_vert、chi_sim_vert）就是直排 */
+export const isVertical = (langs) => langs.includes('_vert');
+
 let worker = null;
+let pagePsm = PSM_PAGE;
 let workerLangs = '';
 let progressHandler = () => {};
 
@@ -42,7 +48,8 @@ export async function getWorker(langs, onProgress) {
     logger: (m) => progressHandler(m),
     errorHandler: (e) => console.warn('[ocr]', e),
   });
-  await w.setParameters({ tessedit_pageseg_mode: PSM_PAGE });
+  pagePsm = isVertical(langs) ? PSM_AUTO : PSM_PAGE;
+  await w.setParameters({ tessedit_pageseg_mode: pagePsm });
   worker = w;
   workerLangs = langs;
   return worker;
@@ -106,6 +113,8 @@ function cropLine(canvas, bbox, targetHeight) {
  * 只處理少數低信心的行，大部分畫面不會多花時間。
  */
 export async function refineLines(canvas, lines) {
+  // 直排：單行重試是為橫排設計的，實測對直排幾乎沒有幫助，跳過
+  if (isVertical(workerLangs)) return lines;
   const weak = lines.filter((l) => l.conf < RETRY_BELOW && l.text.trim());
   if (!weak.length) return lines;
   await worker.setParameters({ tessedit_pageseg_mode: PSM_LINE });
@@ -123,7 +132,7 @@ export async function refineLines(canvas, lines) {
       }
     }
   } finally {
-    await worker.setParameters({ tessedit_pageseg_mode: PSM_PAGE });
+    await worker.setParameters({ tessedit_pageseg_mode: pagePsm });
   }
   return lines;
 }
