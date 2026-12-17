@@ -376,6 +376,7 @@ select:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .field--check { grid-template-columns: auto 1fr; align-items: center; gap: var(--s-3); }
 .field--check > label { font-weight: 400; cursor: pointer; }
+.field--check > .help { grid-column: 2; margin-top: calc(var(--s-2) * -1); }
 .field--check input { width: 20px; height: 20px; accent-color: var(--marker); margin: 0; }
 
 /* 按鈕 */
@@ -442,7 +443,25 @@ select:disabled { opacity: 0.6; cursor: not-allowed; }
   background: var(--stage-bg);
   align-self: start;
 }
+.seg__shot { position: relative; }
 .seg__shot img { width: 100%; height: auto; }
+/* 對話框模式：在縮圖上標出偵測到的框與閱讀順序（固定顏色，不跟深色模式變） */
+.box-mark {
+  position: absolute;
+  border: 2px solid #2a43a6;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.box-mark span {
+  position: absolute; top: -2px; right: -2px;
+  min-width: 1.15rem; padding: 0 3px;
+  background: #2a43a6; color: #fff;
+  font-size: 0.6875rem; font-weight: 700; line-height: 1.15rem;
+  text-align: center;
+  border-radius: 0 0 0 4px;
+  font-variant-numeric: tabular-nums;
+}
 .seg__head {
   display: flex; align-items: center; flex-wrap: wrap;
   gap: var(--s-1) var(--s-3);

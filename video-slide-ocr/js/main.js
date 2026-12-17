@@ -2,8 +2,9 @@
 // 兩種來源：影片（偵測換頁後辨識）、圖片資料夾（依順序逐張辨識）。結果列表、進度與匯出共用。
 
 import { SENSITIVITY, once, seekTo, createDiffer, changeRatio, grabFrame, makeSnapshot } from './capture.js';
-import { getWorker, preprocess, recognize, refineLines, IMAGE_MAX_WIDTH } from './ocr.js';
-import { linesToText, dropGhostLines, similarity, compactLength, SAME_PAGE } from './text.js';
+import { getWorker, preprocess, recognize, refineLines, recognizeBoxes, currentIsVertical, IMAGE_MAX_WIDTH } from './ocr.js';
+import { linesToText, dropGhostLines, boxText, isTrustworthyBox, similarity, compactLength, SAME_PAGE } from './text.js';
+import { findBubbles } from './bubbles.js';
 import { formatTime, safeBaseName, toTxt, toMarkdown, toDocx, download } from './export.js';
 import { collect, sortItems, itemsFromInput, captureDrop, drawImageFile, isImageFile } from './folder.js';
 
@@ -52,6 +53,7 @@ const els = {
   interval: $('interval'),
   order: $('order'),
   langs: $('langs'),
+  bubbles: $('bubbles'),
   withImages: $('with-images'),
   startBtn: $('start-btn'),
   startHelp: $('start-help'),
@@ -442,7 +444,8 @@ function createRow(seg) {
     </div>`;
   const ta = li.querySelector('textarea');
   ta.value = seg.text;
-  if (seg.kind === 'image') ta.placeholder = '這張圖片沒有辨識到文字';
+  if (seg.boxes) ta.placeholder = '沒有找到可以辨識的對話框';
+  else if (seg.kind === 'image') ta.placeholder = '這張圖片沒有辨識到文字';
   ta.addEventListener('input', () => {
     seg.text = ta.value;
     seg.edited = true;
@@ -480,6 +483,23 @@ function setRowImage(li, seg) {
   img.src = seg.image.url;
   img.width = seg.image.width;
   img.height = seg.image.height;
+  renderMarks(li, seg);
+}
+
+/** 對話框模式：在縮圖上畫出每個框與閱讀順序（純裝飾，文字已經在旁邊的文字框裡） */
+function renderMarks(li, seg) {
+  const fig = li.querySelector('.seg__shot');
+  fig.querySelectorAll('.box-mark').forEach((m) => m.remove());
+  (seg.boxes || []).forEach((b, i) => {
+    const m = document.createElement('div');
+    m.className = 'box-mark';
+    m.setAttribute('aria-hidden', 'true');
+    m.style.cssText = `left:${b.x * 100}%;top:${b.y * 100}%;width:${b.w * 100}%;height:${b.h * 100}%`;
+    const n = document.createElement('span');
+    n.textContent = String(i + 1);
+    m.append(n);
+    fig.append(m);
+  });
 }
 
 /** 依目前順序更新「第 N 頁／張」與各種無障礙標籤 */
@@ -492,14 +512,15 @@ function renumber() {
     li.querySelector('.seg__title').textContent = `第 ${n} ${u}`;
     li.querySelector('.seg__del').setAttribute('aria-label', `刪除第 ${n} ${u}`);
     li.querySelector('label').textContent = `第 ${n} ${u}的文字`;
+    const marks = seg.boxes?.length ? `，標出 ${seg.boxes.length} 個對話框` : '';
     if (seg.kind === 'image') {
-      li.querySelector('img').alt = `第 ${n} 張圖片：${seg.path}`;
+      li.querySelector('img').alt = `第 ${n} 張圖片：${seg.path}${marks}`;
     } else {
       const time = fmtSeg(seg.time);
       const timeBtn = li.querySelector('.seg__time');
       timeBtn.textContent = time;
       timeBtn.setAttribute('aria-label', `播放位置跳到 ${time}（第 ${n} 頁）`);
-      li.querySelector('img').alt = `第 ${n} 頁截圖，影片 ${time}`;
+      li.querySelector('img').alt = `第 ${n} 頁截圖，影片 ${time}${marks}`;
     }
   });
   const n = state.segments.length;
@@ -571,12 +592,13 @@ function appendSegment(seg) {
 }
 
 /** 影片的辨識結果：和上一頁很像就合併（保留較完整的版本），否則新增一頁 */
-async function addOrMerge(time, text, frame) {
+async function addOrMerge(time, text, frame, boxes = null) {
   const last = state.segments.at(-1);
   if (last && similarity(last.raw, text) >= SAME_PAGE) {
     if (compactLength(text) <= compactLength(last.raw)) return;
     // 項目逐條出現：新的比較長，用新的取代舊的（時間保留這頁第一次出現的時間）
     last.raw = text;
+    last.boxes = boxes;
     URL.revokeObjectURL(last.image.url);
     last.image = await snapshot(frame);
     const li = $(`seg-${last.id}`);
@@ -594,7 +616,7 @@ async function addOrMerge(time, text, frame) {
     }
     return;
   }
-  appendSegment({ id: state.nextId++, kind: 'video', time, raw: text, text, edited: false, image: await snapshot(frame) });
+  appendSegment({ id: state.nextId++, kind: 'video', time, raw: text, text, boxes, edited: false, image: await snapshot(frame) });
 }
 
 // ---------- 主流程 ----------
@@ -623,7 +645,7 @@ function setRunning(on) {
   els.startBtn.textContent = on ? '停止' : '開始擷取';
   els.startBtn.classList.toggle('btn--primary', !on);
   els.startBtn.classList.toggle('btn--stop', on);
-  for (const el of els.form.querySelectorAll('select, input[type="radio"]')) el.disabled = on;
+  for (const el of els.form.querySelectorAll('select, input[type="radio"], #bubbles')) el.disabled = on;
   for (const el of els.sourceSwitch.querySelectorAll('input')) el.disabled = on;
   for (const b of [els.changeBtn, els.changeFolderBtn, els.pickFolderBtn, els.pickImagesBtn]) b.disabled = on;
   els.video.controls = !on;
@@ -664,6 +686,36 @@ async function ocrText(canvas) {
   const lines = dropGhostLines(await recognize(canvas));
   return linesToText(await refineLines(canvas, lines));
 }
+
+/**
+ * 依設定辨識一張畫面：整頁辨識，或只辨識對話框。
+ * 對話框模式回傳的 boxes 是相對於畫面的比例座標（0～1），給縮圖畫標記用
+ */
+async function ocrFrame(frame, ocrCanvas, options) {
+  if (!els.bubbles.checked) return { text: await ocrText(preprocess(frame, ocrCanvas, options)), boxes: null };
+  const vertical = currentIsVertical();
+  const kept = [];
+  for (const r of await recognizeBoxes(frame, findBubbles(frame))) {
+    const text = boxText(r.text, vertical);
+    if (isTrustworthyBox(text, r.conf, vertical)) kept.push({ text, box: r.box });
+  }
+  return {
+    // 直排每個框接成一行；橫排的框本身可能有多行，框和框之間空一行
+    text: kept.map((k) => k.text).join(vertical ? '\n' : '\n\n'),
+    boxes: kept.map(({ box }) => ({
+      x: box.x / frame.width, y: box.y / frame.height, w: box.w / frame.width, h: box.h / frame.height,
+    })),
+  };
+}
+
+// 勾選「只辨識對話框」時，橫排中文自動換成對應的直排（漫畫多半是直排）
+const VERTICAL_OF = { 'chi_tra+eng': 'chi_tra_vert', chi_tra: 'chi_tra_vert', 'chi_sim+eng': 'chi_sim_vert' };
+els.bubbles.addEventListener('change', () => {
+  const v = els.bubbles.checked && VERTICAL_OF[els.langs.value];
+  if (!v) return;
+  els.langs.value = v;
+  showToast(`辨識語言已改成「${els.langs.selectedOptions[0].textContent}」；對話框是橫排的話可以再改回來`, null, null, 6000);
+});
 
 async function runVideo() {
   const interval = Number(els.interval.value);
@@ -717,9 +769,9 @@ async function runVideo() {
       ref = gray;
 
       grabFrame(video, frame);
-      const text = await ocrText(preprocess(frame, ocrCanvas));
+      const { text, boxes } = await ocrFrame(frame, ocrCanvas);
       ocrCount++;
-      if (text) await addOrMerge(t, text, frame);
+      if (text) await addOrMerge(t, text, frame, boxes);
       report(t);
     }
 
@@ -754,6 +806,7 @@ async function runImages() {
 
   const failed = [];
   let withText = 0;
+  let boxCount = 0;
   try {
     await loadOcr();
     state.scanning = true;
@@ -775,9 +828,10 @@ async function runImages() {
         setImageProgress(i + 1);
         continue;
       }
-      const text = await ocrText(preprocess(frame, ocrCanvas, { maxWidth: IMAGE_MAX_WIDTH }));
+      const { text, boxes } = await ocrFrame(frame, ocrCanvas, { maxWidth: IMAGE_MAX_WIDTH });
       if (text) withText++;
-      appendSegment({ id: state.nextId++, kind: 'image', path, raw: text, text, edited: false, image: await snapshot(frame) });
+      boxCount += boxes?.length || 0;
+      appendSegment({ id: state.nextId++, kind: 'image', path, raw: text, text, boxes, edited: false, image: await snapshot(frame) });
       setImageProgress(i + 1);
     }
 
@@ -788,9 +842,10 @@ async function runImages() {
     state.resultMeta.sourceLines = [
       `來源資料夾：${state.images.name}`,
       `依${orderLabel}排序，辨識 ${n} 張圖片${failed.length ? `（無法讀取：${failed.join('、')}）` : ''}`,
+      ...(els.bubbles.checked ? [`只辨識對話框和旁白框，共 ${boxCount} 個`] : []),
     ];
     const notes = [];
-    if (empty) notes.push(`其中 ${empty} 張沒有辨識到文字`);
+    if (empty) notes.push(`其中 ${empty} 張${els.bubbles.checked ? '沒有找到對話框' : '沒有辨識到文字'}`);
     if (failed.length) {
       const names = failed.slice(0, 3).join('、') + (failed.length > 3 ? ` 等 ${failed.length} 張` : '');
       notes.push(`${names} 無法讀取（瀏覽器不支援這種圖片格式），已略過`);
@@ -800,7 +855,8 @@ async function runImages() {
       setStatus(`已停止。辨識了 ${n} 張，仍然可以修改和匯出。${noteText}`);
     } else {
       els.progressText.textContent = `辨識完畢：共 ${total} 張圖片`;
-      setStatus(`完成，辨識了 ${n} 張圖片。${noteText}可以直接修改下面的文字，再匯出。`);
+      const boxNote = els.bubbles.checked ? `，共 ${boxCount} 個對話框` : '';
+      setStatus(`完成，辨識了 ${n} 張圖片${boxNote}。${noteText}可以直接修改下面的文字，再匯出。`);
     }
   } catch (err) {
     console.error(err);
@@ -831,7 +887,7 @@ function videoMeta() {
   return {
     kind: 'video', source: file, long: isLong(), base,
     title: `${base} 投影片文字`, suffix: '投影片文字',
-    sourceLines: [`來源影片：${file?.name || ''}`],
+    sourceLines: [`來源影片：${file?.name || ''}`, ...(els.bubbles.checked ? ['只辨識對話框和旁白框'] : [])],
   };
 }
 

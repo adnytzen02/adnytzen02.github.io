@@ -55,6 +55,40 @@ export function dropGhostLines(lines) {
     && overlap(a.bbox.y0, a.bbox.y1, b.bbox.y0, b.bbox.y1) >= 0.5 * height(a.bbox)));
 }
 
+/**
+ * 對話框的文字：直排時每一欄是同一段話的換行，接成一行；橫排保留換行。
+ * 框已經確認是對話框，所以不做「雜訊行」過濾，只整理空格與標點
+ */
+export function boxText(raw, vertical) {
+  const lines = raw
+    .replace(CONTROL, '')
+    .split(/\r?\n/)
+    .map((l) => removeCjkSpaces(l).replace(/[ \t]+/g, ' ').trim())
+    .filter(Boolean);
+  return removeCjkSpaces(lines.join(vertical ? '' : '\n'));
+}
+
+const CJK_ONLY = new RegExp(`[${CJK}]`, 'g');
+const CJK_MARKS = new RegExp(`[${CJK_PUNCT}…‧・]`, 'g');
+
+/**
+ * 這個框的辨識結果可不可信：
+ * - 信心至少 60；只有一兩個字的短框（「啊！」）要 85 以上，避免線條被認成單字
+ * - 大部分是文字或全形標點，不是線條被認成的 \ / | < > 這類符號
+ * - 直排中文裡夾著英文字母，通常是線條被認錯
+ */
+export function isTrustworthyBox(text, conf, vertical) {
+  const compact = text.replace(/\s/g, '');
+  if (!compact) return false;
+  const valid = (compact.match(VALID) || []).length;
+  const marks = (compact.match(CJK_MARKS) || []).length;
+  const cjk = (compact.match(CJK_ONLY) || []).length;
+  if (!valid || conf < (valid <= 2 ? 85 : 60)) return false;
+  if ((valid + marks) / compact.length < 0.7) return false;
+  if (vertical && cjk / valid < 0.6) return false;
+  return true;
+}
+
 /** 辨識結果（逐行）→ 整理好的文字 */
 export function linesToText(lines) {
   return cleanText(dropGhostLines(lines).map((l) => l.text).join('\n'));

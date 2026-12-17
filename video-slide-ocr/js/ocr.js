@@ -28,6 +28,11 @@ const RETRY_HEIGHTS = [24, 40, 64];
 const PSM_PAGE = Tesseract.PSM.SINGLE_BLOCK;
 const PSM_AUTO = Tesseract.PSM.AUTO;
 const PSM_LINE = Tesseract.PSM.SINGLE_LINE;
+const PSM_VERT_BLOCK = Tesseract.PSM.SINGLE_BLOCK_VERT_TEXT;
+
+// 對話框：先用 1.5 倍辨識，信心不夠高再試其他倍率，取最好的（實測不同框的最佳倍率不一樣）
+const BOX_SCALES = [1.5, 2, 1];
+const BOX_GOOD_ENOUGH = 85;
 
 /** 語言代碼含 _vert（chi_tra_vert、chi_sim_vert）就是直排 */
 export const isVertical = (langs) => langs.includes('_vert');
@@ -136,6 +141,48 @@ export async function refineLines(canvas, lines) {
   }
   return lines;
 }
+
+/** 裁出一個對話框，四周補白（Tesseract 在文字周圍有留白時比較準），再縮放 */
+function cropBox(frame, b, scale) {
+  const pad = Math.round(Math.min(b.w, b.h) * 0.12);
+  const c = document.createElement('canvas');
+  c.width = Math.round((b.w + pad * 2) * scale);
+  c.height = Math.round((b.h + pad * 2) * scale);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(frame, b.x, b.y, b.w, b.h, pad * scale, pad * scale, b.w * scale, b.h * scale);
+  return c;
+}
+
+/**
+ * 一個框一個框辨識：直排語言用「單一直排區塊」模式，橫排用「單一區塊」
+ * @returns {Promise<{box, text: string, conf: number}[]>}
+ */
+export async function recognizeBoxes(frame, boxes) {
+  if (!worker) throw new Error('辨識程式尚未載入');
+  if (!boxes.length) return [];
+  await worker.setParameters({ tessedit_pageseg_mode: isVertical(workerLangs) ? PSM_VERT_BLOCK : PSM_PAGE });
+  try {
+    const results = [];
+    for (const box of boxes) {
+      let best = null;
+      for (const scale of BOX_SCALES) {
+        const { data } = await worker.recognize(cropBox(frame, box, scale), {}, { text: true });
+        if (!best || data.confidence > best.conf) best = { box, text: data.text || '', conf: data.confidence };
+        if (best.conf >= BOX_GOOD_ENOUGH) break;
+      }
+      results.push(best);
+    }
+    return results;
+  } finally {
+    await worker.setParameters({ tessedit_pageseg_mode: pagePsm });
+  }
+}
+
+/** 目前載入的語言是不是直排 */
+export const currentIsVertical = () => isVertical(workerLangs);
 
 /** 辨識一張畫布，回傳每一行的文字、信心分數與位置 */
 export async function recognize(canvas) {
