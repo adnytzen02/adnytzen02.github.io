@@ -1,6 +1,6 @@
 // 匯出：TXT、Markdown、Word（.docx）
 
-import { createZip } from './zip.js';
+import { createZip } from './zip.js?v=6';
 
 /** 秒數 → 時間標記；影片超過一小時就顯示時:分:秒 */
 export function formatTime(sec, long = false) {

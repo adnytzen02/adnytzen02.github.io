@@ -24,20 +24,22 @@ export function removeCjkSpaces(line) {
 }
 
 /** 這一行是不是有意義的文字（不是雜訊） */
-function isMeaningful(line) {
+function isMeaningful(line, vertical) {
   const compact = line.replace(/\s/g, '');
   if (!compact) return false;
   const valid = (compact.match(VALID) || []).length;
+  // 直排：一欄可能只有句尾的一個字（例如「了」「人。」），有一個中文字就保留
+  if (vertical && (compact.match(CJK_ONLY) || []).length >= 1) return valid / compact.length >= 0.5;
   return valid >= 2 && valid / compact.length >= 0.5;
 }
 
 /** 整理 Tesseract 的原始輸出 */
-export function cleanText(raw) {
+export function cleanText(raw, vertical = false) {
   return raw
     .replace(CONTROL, '')
     .split(/\r?\n/)
     .map((l) => removeCjkSpaces(l).replace(/[ \t]+/g, ' ').trim())
-    .filter(isMeaningful)
+    .filter((l) => isMeaningful(l, vertical))
     .join('\n');
 }
 
@@ -47,6 +49,7 @@ const overlap = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, 
 /**
  * 去掉「幽靈行」：粗體大標題常被多切出一條低信心的雜訊行，位置和真正的標題重疊。
  * 和另一行垂直重疊超過一半、左右也重疊、而且信心比較低，就丟掉。
+ * 只適用橫排：直排時相鄰的欄本來就上下重疊、左右相貼，套用會把正常的欄刪掉。
  */
 export function dropGhostLines(lines) {
   return lines.filter((a) => !lines.some((b) => b !== a
@@ -65,7 +68,16 @@ export function boxText(raw, vertical) {
     .split(/\r?\n/)
     .map((l) => removeCjkSpaces(l).replace(/[ \t]+/g, ' ').trim())
     .filter(Boolean);
-  return removeCjkSpaces(lines.join(vertical ? '' : '\n'));
+  let text = removeCjkSpaces(lines.join(vertical ? '' : '\n'));
+  if (vertical) {
+    // 直排的破折號「——」是一條直線，常被認成「|」或「||」
+    text = text.replace(/[|｜]+/g, '——');
+    // 直排的頓號「、」常被認成彎引號；直排中文不會用彎引號，夾在中文字之間的換回「、」
+    text = text.replace(new RegExp(`([${CJK}])[“”„‟〝〞"](?=[${CJK}])`, 'g'), '$1、');
+    // 直排的刪節號「︙」常被認成冒號或分號；只在框的開頭、結尾或右引號前面換回「…」
+    text = text.replace(/^[:：;；]+/, '…').replace(/[:：;；]+(?=[』」）)]*$)/, '…');
+  }
+  return text;
 }
 
 const CJK_ONLY = new RegExp(`[${CJK}]`, 'g');
@@ -74,6 +86,9 @@ const CJK_MARKS = new RegExp(`[${CJK_PUNCT}…‧・]`, 'g');
 /**
  * 這個框的辨識結果可不可信：
  * - 信心至少 60；只有一兩個字的短框（「啊！」）要 85 以上，避免線條被認成單字
+ * - 例外：8 個中文字以上、幾乎沒有符號的長段落，信心 40 以上就保留。
+ *   特殊字型（很粗的圓體、手寫風）信心常常偏低，但內容大致正確，有錯字總比整段消失好；
+ *   線條被誤認成的雜訊通常很短，不會因此混進來
  * - 大部分是文字或全形標點，不是線條被認成的 \ / | < > 這類符號
  * - 直排中文裡夾著英文字母，通常是線條被認錯
  */
@@ -83,15 +98,17 @@ export function isTrustworthyBox(text, conf, vertical) {
   const valid = (compact.match(VALID) || []).length;
   const marks = (compact.match(CJK_MARKS) || []).length;
   const cjk = (compact.match(CJK_ONLY) || []).length;
-  if (!valid || conf < (valid <= 2 ? 85 : 60)) return false;
+  if (!valid) return false;
   if ((valid + marks) / compact.length < 0.7) return false;
   if (vertical && cjk / valid < 0.6) return false;
-  return true;
+  const longChinese = cjk >= 8 && (cjk + marks) / compact.length >= 0.85;
+  return conf >= (valid <= 2 ? 85 : longChinese ? 40 : 60);
 }
 
 /** 辨識結果（逐行）→ 整理好的文字 */
-export function linesToText(lines) {
-  return cleanText(dropGhostLines(lines).map((l) => l.text).join('\n'));
+export function linesToText(lines, vertical = false) {
+  const kept = vertical ? lines : dropGhostLines(lines);
+  return cleanText(kept.map((l) => l.text).join('\n'), vertical);
 }
 
 /** 去掉空白後的長度，用來比較哪個版本比較完整 */

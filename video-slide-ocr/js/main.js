@@ -1,12 +1,13 @@
 // 投影片文字擷取：主流程與介面
 // 兩種來源：影片（偵測換頁後辨識）、圖片資料夾（依順序逐張辨識）。結果列表、進度與匯出共用。
 
-import { SENSITIVITY, once, seekTo, createDiffer, changeRatio, grabFrame, makeSnapshot } from './capture.js';
-import { getWorker, preprocess, recognize, refineLines, recognizeBoxes, currentIsVertical, IMAGE_MAX_WIDTH } from './ocr.js';
-import { linesToText, dropGhostLines, boxText, isTrustworthyBox, similarity, compactLength, SAME_PAGE } from './text.js';
-import { findBubbles } from './bubbles.js';
-import { formatTime, safeBaseName, toTxt, toMarkdown, toDocx, download } from './export.js';
-import { collect, sortItems, itemsFromInput, captureDrop, drawImageFile, isImageFile } from './folder.js';
+// 匯入路徑都帶版本號（和 index.html 相同），重新部署後瀏覽器一定會一起換成新檔案
+import { SENSITIVITY, once, seekTo, createDiffer, changeRatio, grabFrame, makeSnapshot } from './capture.js?v=6';
+import { getWorker, preprocess, recognize, refineLines, recognizeBoxes, currentIsVertical, isVertical, IMAGE_MAX_WIDTH } from './ocr.js?v=6';
+import { linesToText, dropGhostLines, boxText, isTrustworthyBox, similarity, compactLength, SAME_PAGE } from './text.js?v=6';
+import { findBubbles } from './bubbles.js?v=6';
+import { formatTime, safeBaseName, toTxt, toMarkdown, toDocx, download } from './export.js?v=6';
+import { collect, sortItems, itemsFromInput, captureDrop, drawImageFile, isImageFile } from './folder.js?v=6';
 
 const SETTLE_STEP = 0.4;  // 偵測到換頁後，往後多看幾次確認轉場結束
 const SETTLE_TRIES = 2;
@@ -54,6 +55,7 @@ const els = {
   order: $('order'),
   langs: $('langs'),
   bubbles: $('bubbles'),
+  verticalHint: $('vertical-hint'),
   withImages: $('with-images'),
   startBtn: $('start-btn'),
   startHelp: $('start-help'),
@@ -683,8 +685,10 @@ async function loadOcr() {
 
 /** 辨識 → 去掉幽靈行 → 低信心的行再辨識一次 → 整理文字 */
 async function ocrText(canvas) {
-  const lines = dropGhostLines(await recognize(canvas));
-  return linesToText(await refineLines(canvas, lines));
+  const vertical = currentIsVertical();
+  const raw = await recognize(canvas);
+  const lines = vertical ? raw : dropGhostLines(raw); // 幽靈行過濾只適用橫排
+  return linesToText(await refineLines(canvas, lines), vertical);
 }
 
 /**
@@ -708,12 +712,26 @@ async function ocrFrame(frame, ocrCanvas, options) {
   };
 }
 
+/** 這次用的辨識方式與語言，寫進完成訊息和匯出檔，一看就知道跑的是哪一種 */
+function modeLabel() {
+  const mode = els.bubbles.checked ? '只辨識對話框' : '整頁辨識';
+  return `${mode}，${els.langs.selectedOptions[0].textContent}`;
+}
+
+/** 選了直排、卻沒勾「只辨識對話框」時提醒（漫畫整頁直排會漏很多字） */
+function updateVerticalHint() {
+  els.verticalHint.hidden = !(isVertical(els.langs.value) && !els.bubbles.checked);
+}
+els.langs.addEventListener('change', updateVerticalHint);
+
 // 勾選「只辨識對話框」時，橫排中文自動換成對應的直排（漫畫多半是直排）
 const VERTICAL_OF = { 'chi_tra+eng': 'chi_tra_vert', chi_tra: 'chi_tra_vert', 'chi_sim+eng': 'chi_sim_vert' };
 els.bubbles.addEventListener('change', () => {
+  updateVerticalHint();
   const v = els.bubbles.checked && VERTICAL_OF[els.langs.value];
   if (!v) return;
   els.langs.value = v;
+  updateVerticalHint();
   showToast(`辨識語言已改成「${els.langs.selectedOptions[0].textContent}」；對話框是橫排的話可以再改回來`, null, null, 6000);
 });
 
@@ -782,7 +800,7 @@ async function runVideo() {
       setVideoProgress(duration);
       els.progressText.textContent = `檢查完畢：看了 ${times.length} 個畫面，辨識其中 ${ocrCount} 個，整理成 ${n} 頁`;
       setStatus(n
-        ? `完成，找到 ${n} 頁投影片。可以直接修改下面的文字，再匯出。`
+        ? `完成，找到 ${n} 頁投影片（${modeLabel()}）。可以直接修改下面的文字，再匯出。`
         : '完成，但沒有辨識到文字。可以把靈敏度調高或縮短截圖間隔再試一次。');
     }
   } catch (err) {
@@ -842,7 +860,7 @@ async function runImages() {
     state.resultMeta.sourceLines = [
       `來源資料夾：${state.images.name}`,
       `依${orderLabel}排序，辨識 ${n} 張圖片${failed.length ? `（無法讀取：${failed.join('、')}）` : ''}`,
-      ...(els.bubbles.checked ? [`只辨識對話框和旁白框，共 ${boxCount} 個`] : []),
+      `辨識方式：${modeLabel()}${els.bubbles.checked ? `，共 ${boxCount} 個對話框` : ''}`,
     ];
     const notes = [];
     if (empty) notes.push(`其中 ${empty} 張${els.bubbles.checked ? '沒有找到對話框' : '沒有辨識到文字'}`);
@@ -856,7 +874,7 @@ async function runImages() {
     } else {
       els.progressText.textContent = `辨識完畢：共 ${total} 張圖片`;
       const boxNote = els.bubbles.checked ? `，共 ${boxCount} 個對話框` : '';
-      setStatus(`完成，辨識了 ${n} 張圖片${boxNote}。${noteText}可以直接修改下面的文字，再匯出。`);
+      setStatus(`完成，辨識了 ${n} 張圖片（${modeLabel()}）${boxNote}。${noteText}可以直接修改下面的文字，再匯出。`);
     }
   } catch (err) {
     console.error(err);
@@ -887,7 +905,7 @@ function videoMeta() {
   return {
     kind: 'video', source: file, long: isLong(), base,
     title: `${base} 投影片文字`, suffix: '投影片文字',
-    sourceLines: [`來源影片：${file?.name || ''}`, ...(els.bubbles.checked ? ['只辨識對話框和旁白框'] : [])],
+    sourceLines: [`來源影片：${file?.name || ''}`, `辨識方式：${modeLabel()}`],
   };
 }
 
@@ -954,6 +972,7 @@ window.addEventListener('resize', () => {
 });
 
 els.resultsTitle.tabIndex = -1;
+updateVerticalHint();
 renumber();
 resetVideo();
 applyMode(document.querySelector('input[name="source"]:checked')?.value || 'video');

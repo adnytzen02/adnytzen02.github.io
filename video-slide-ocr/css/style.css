@@ -336,6 +336,11 @@ body[data-mode="images"] [data-for="video"] { display: none !important; }
 .field { display: grid; gap: var(--s-2); margin: 0; padding: 0; border: 0; min-width: 0; }
 .field > label, .field > legend { font-weight: 600; padding: 0; }
 .help { color: var(--ink-2); font-size: var(--step--1); line-height: 1.6; }
+.help--note {
+  padding-left: var(--s-3);
+  border-left: 3px solid var(--marker);
+  color: var(--ink);
+}
 .help--center { text-align: center; margin-top: calc(var(--s-5) * -1 + var(--s-2)); }
 
 select {

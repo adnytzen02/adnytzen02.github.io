@@ -76,7 +76,7 @@ function label(mask, w, h, eight) {
 }
 
 /** 找出亮像素連通區域中，像對話框的那些（座標是工作尺寸） */
-function detect(gray, w, h) {
+function detect(gray, w, h, log) {
   const light = new Uint8Array(w * h);
   const dark = new Uint8Array(w * h);
   for (let i = 0; i < gray.length; i++) {
@@ -111,6 +111,8 @@ function detect(gray, w, h) {
     const boxArea = bw * bh;
     if (bw < minSide || bh < minSide || L.area[c] < 300) continue;
     if (boxArea > pageArea * 0.25) continue; // 頁面留白、大片白背景
+    // 除錯用：記錄每個候選被排除的原因（一般使用不會傳 log）
+    const reject = (reason, extra = {}) => log?.push({ x: L.x0[c], y: L.y0[c], w: bw, h: bh, reason, ...extra });
 
     // 完全落在區塊內部（不碰到邊界）的暗色小塊 = 被包住的文字筆畫
     const bx0 = L.x0[c], by0 = L.y0[c], bx1 = L.x1[c], by1 = L.y1[c];
@@ -131,13 +133,16 @@ function detect(gray, w, h) {
         if (s.y1 > gy1) gy1 = s.y1;
       }
     }
-    if (enclosed < 3) continue;
+    if (enclosed < 3) { reject('文字筆畫太少', { enclosed }); continue; }
     const inkRatio = enclosedArea / boxArea;
     const solidity = (L.area[c] + enclosedArea) / boxArea;
-    if (inkRatio < 0.01 || inkRatio > 0.5 || solidity < 0.55) continue;
+    if (inkRatio < 0.01 || inkRatio > 0.5 || solidity < 0.55) {
+      reject('墨色比例或填滿度不符', { inkRatio: +inkRatio.toFixed(3), solidity: +solidity.toFixed(3), enclosed });
+      continue;
+    }
     // 文字要占框內一定範圍，避免白衣服上的幾個小斑點
     const spread = ((gx1 - gx0 + 1) * (gy1 - gy0 + 1)) / boxArea;
-    if (spread < 0.08) continue;
+    if (spread < 0.08) { reject('文字分布太集中', { spread: +spread.toFixed(3) }); continue; }
     let mid = 0;
     for (let y = by0; y <= by1; y++) {
       for (let x = bx0; x <= bx1; x++) {
@@ -145,7 +150,8 @@ function detect(gray, w, h) {
         if (v >= DARK && v < white) mid++;
       }
     }
-    if (mid / boxArea > MAX_MID) continue;
+    if (mid / boxArea > MAX_MID) { reject('中間灰階太多', { mid: +(mid / boxArea).toFixed(3) }); continue; }
+    log?.push({ x: bx0, y: by0, w: bw, h: bh, reason: '通過', inkRatio: +inkRatio.toFixed(3), solidity: +solidity.toFixed(3), mid: +(mid / boxArea).toFixed(3), enclosed });
     boxes.push({ x: bx0, y: by0, w: bw, h: bh, strokes: enclosed });
   }
 
@@ -226,7 +232,7 @@ function orderInPanel(boxes) {
  * 找出畫布上的對話框，依漫畫閱讀順序回傳（座標是原圖尺寸）
  * @returns {{x:number,y:number,w:number,h:number}[]}
  */
-export function findBubbles(canvas) {
+export function findBubbles(canvas, { log } = {}) {
   const scale = Math.min(1, WORK_WIDTH / canvas.width);
   const w = Math.max(1, Math.round(canvas.width * scale));
   const h = Math.max(1, Math.round(canvas.height * scale));
@@ -241,7 +247,8 @@ export function findBubbles(canvas) {
     gray[j] = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
   }
 
-  const boxes = detect(gray, w, h);
+  const boxes = detect(gray, w, h, log);
+  if (log) log.scale = scale;
   if (!boxes.length) return [];
 
   const light = new Uint8Array(w * h);

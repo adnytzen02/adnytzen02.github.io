@@ -23,8 +23,9 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="css/style.css">
-  <script type="module" src="js/main.js"></script>
+  <!-- 版本號：每次更新都要改（tools/bump_version.py），避免瀏覽器混用新舊檔案 -->
+  <link rel="stylesheet" href="css/style.css?v=6">
+  <script type="module" src="js/main.js?v=6"></script>
 </head>
 <body data-mode="video">
   <a class="skip-link" href="#main">跳到主要內容</a>
@@ -180,6 +181,7 @@
               </optgroup>
             </select>
             <p class="help" id="langs-help">漫畫、直式書頁請選直排；直排不會辨識英文。第一次用某個語言時會多下載約 2 MB。</p>
+            <p class="help help--note" id="vertical-hint" hidden>漫畫請勾選下面的「只辨識對話框和旁白框」。整頁辨識直排時，常把相鄰對話框的字接成一行，也會漏掉不少字。</p>
           </div>
 
           <div class="field field--check">
@@ -236,7 +238,7 @@
         <li><strong>匯出。</strong>每頁文字加上時間標記，可以下載 TXT、Markdown 或 Word；Word 檔可以附上截圖。</li>
       </ol>
       <h3>只辨識對話框</h3>
-      <p class="how__extra">找出畫面裡白底、框內幾乎只有純白和墨色、而且包著好幾個文字筆畫的區塊，把衣服、臉這類有陰影或網點的白色區域排除。每個框裁出來單獨辨識（直排用單一直排區塊模式），信心太低或幾乎都是符號的框會丟掉。排序先依分格之間的白色留白切出分格，分格之間沒有乾淨留白時，整頁直接由上往下分列、每列由右往左排。斜的分格、跨好幾列的大格，順序可能和劇情不同，請對照縮圖上的編號檢查。</p>
+      <p class="how__extra">找出畫面裡白底、框內幾乎只有純白和墨色、而且包著好幾個文字筆畫的區塊，把衣服、臉這類有陰影或網點的白色區域排除。每個框再依墨色切成一欄一欄（橫排是一行一行），每欄先量出字的大小、縮放到約 24 像素再單獨辨識，最後由右往左接起來，避免整欄漏掉。白字黑邊的描邊字會先還原成實心字再辨識。信心太低或幾乎都是符號的框會丟掉；很長的中文段落即使信心偏低也會保留。排序先依分格之間的白色留白切出分格，分格之間沒有乾淨留白時，整頁直接由上往下分列、每列由右往左排。斜的分格、跨好幾列的大格，順序可能和劇情不同，請對照縮圖上的編號檢查。</p>
 
       <h3>圖片資料夾</h3>
       <p class="how__extra">依檔名順序逐張辨識（數字照大小排，子資料夾依名稱排在一起），也可以改成依修改時間。每張圖片各自一段，不做換頁判斷，也不合併；放大、灰階、反白等前處理和影片相同。信心偏低的行（常見於粗體大標題）會裁出來用不同大小再辨識一次，取最可靠的結果，影片模式也一樣。</p>

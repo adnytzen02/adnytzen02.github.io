@@ -70,7 +70,8 @@ export function changeRatio(a, b) {
 export function grabFrame(video, canvas = document.createElement('canvas')) {
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
-  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  // 之後會反覆讀取像素（偵測對話框、逐欄辨識），第一次取得 context 時就要標明
+  canvas.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
 

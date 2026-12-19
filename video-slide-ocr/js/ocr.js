@@ -6,7 +6,7 @@ import Tesseract from '../vendor/tesseract/tesseract.esm.min.js';
 const ROOT = new URL('../', import.meta.url);
 const PATHS = {
   // 自己的 worker 進入點：先過濾無害警告，再載入 Tesseract 的 worker
-  workerPath: new URL('js/tesseract-worker.js', ROOT).href,
+  workerPath: new URL('js/tesseract-worker.js?v=6', ROOT).href,
   workerBlobURL: false,
   corePath: new URL('vendor/tesseract-core/', ROOT).href,
   langPath: new URL('tessdata', ROOT).href,
@@ -30,8 +30,10 @@ const PSM_AUTO = Tesseract.PSM.AUTO;
 const PSM_LINE = Tesseract.PSM.SINGLE_LINE;
 const PSM_VERT_BLOCK = Tesseract.PSM.SINGLE_BLOCK_VERT_TEXT;
 
-// 對話框：先用 1.5 倍辨識，信心不夠高再試其他倍率，取最好的（實測不同框的最佳倍率不一樣）
-const BOX_SCALES = [1.5, 2, 1];
+// 對話框：先量出字有多大，縮放到約 24 px 再辨識（實測字約 20～30 px 時最準；
+// 15 px 的小字要放大、50 px 的大字反而要縮小）。信心不夠高時再試稍大、稍小各一次，取最好的
+const BOX_TARGET_CHAR = 24;
+const BOX_SCALE_STEPS = [1, 1.3, 0.75];
 const BOX_GOOD_ENOUGH = 85;
 
 /** 語言代碼含 _vert（chi_tra_vert、chi_sim_vert）就是直排 */
@@ -142,38 +144,177 @@ export async function refineLines(canvas, lines) {
   return lines;
 }
 
-/** 裁出一個對話框，四周補白（Tesseract 在文字周圍有留白時比較準），再縮放 */
-function cropBox(frame, b, scale) {
-  const pad = Math.round(Math.min(b.w, b.h) * 0.12);
+const OUTLINED_RATIO = 0.4; // 被墨色包住的白 ÷ 墨色；描邊字約 0.9，一般文字約 0.1
+
+/**
+ * 描邊字（白色字身、外面一圈粗黑邊）Tesseract 會看成空心字而大量認錯。
+ * 從框的邊緣往內算「穿過幾次顏色交界」（0-1 BFS）：背景 0、黑邊 1、字身 2、字裡的空洞 4…
+ * 是描邊字的話，把深度 2、6…的白色畫成黑色，其他畫成白色，就還原成一般的實心字（空洞會保留）。
+ * @returns {{ canvas, rect, outlined: boolean }} 辨識要用的來源畫布與範圍
+ */
+function boxSource(frame, b) {
+  const W = b.w;
+  const H = b.h;
+  const { data } = frame.getContext('2d', { willReadFrequently: true }).getImageData(b.x, b.y, W, H);
+  const n = W * H;
+  const dark = new Uint8Array(n);
+  let ink = 0;
+  for (let i = 0; i < n; i++) {
+    dark[i] = ((data[i * 4] * 77 + data[i * 4 + 1] * 150 + data[i * 4 + 2] * 29) >> 8) < 128 ? 1 : 0;
+    ink += dark[i];
+  }
+  if (!ink) return { canvas: frame, rect: b, outlined: false };
+
+  const depth = new Int32Array(n).fill(0x7fffffff);
+  const dq = new Int32Array(n * 2 + 2);
+  let head = n + 1;
+  let tail = head;
+  const seed = (i) => {
+    const d = dark[i];
+    if (d < depth[i]) { depth[i] = d; if (d) dq[tail++] = i; else dq[--head] = i; }
+  };
+  for (let x = 0; x < W; x++) { seed(x); seed((H - 1) * W + x); }
+  for (let y = 0; y < H; y++) { seed(y * W); seed(y * W + W - 1); }
+  while (head < tail) {
+    const i = dq[head++];
+    const x = i % W;
+    const neighbors = [x + 1 < W ? i + 1 : -1, x > 0 ? i - 1 : -1, i + W < n ? i + W : -1, i - W >= 0 ? i - W : -1];
+    for (const j of neighbors) {
+      if (j < 0) continue;
+      const cost = dark[i] === dark[j] ? 0 : 1;
+      const nd = depth[i] + cost;
+      if (nd < depth[j]) { depth[j] = nd; if (cost) dq[tail++] = j; else dq[--head] = j; }
+    }
+  }
+  let enclosedWhite = 0;
+  for (let i = 0; i < n; i++) if (!dark[i] && depth[i] >= 2) enclosedWhite++;
+  if (enclosedWhite / ink < OUTLINED_RATIO) return { canvas: frame, rect: b, outlined: false };
+
+  const glyphs = document.createElement('canvas');
+  glyphs.width = W;
+  glyphs.height = H;
+  const gctx = glyphs.getContext('2d', { willReadFrequently: true });
+  const img = gctx.createImageData(W, H);
+  for (let i = 0; i < n; i++) {
+    const v = !dark[i] && depth[i] % 4 === 2 ? 0 : 255;
+    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v;
+    img.data[i * 4 + 3] = 255;
+  }
+  gctx.putImageData(img, 0, 0);
+  return { canvas: glyphs, rect: { x: 0, y: 0, w: W, h: H }, outlined: true };
+}
+
+/** 讀出畫布上某個範圍的灰階 */
+function grayOf(canvas, r) {
+  const { data } = canvas.getContext('2d', { willReadFrequently: true }).getImageData(r.x, r.y, r.w, r.h);
+  const g = new Uint8Array(r.w * r.h);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+  return g;
+}
+
+/**
+ * 把框切成一欄一欄（直排）或一行一行（橫排）：墨色投影到和文字行垂直的方向，連續有墨的一段就是一欄。
+ * 每欄再把上下（左右）多餘的留白裁掉。比正常欄窄很多的（標音小字、雜點）略過。
+ * 直排依由右往左、橫排依由上往下排好。
+ */
+function splitLines(canvas, r, vertical) {
+  const g = grayOf(canvas, r);
+  const len = vertical ? r.w : r.h;
+  const ink = new Uint32Array(len);
+  for (let y = 0; y < r.h; y++) {
+    for (let x = 0; x < r.w; x++) if (g[y * r.w + x] < 128) ink[vertical ? x : y]++;
+  }
+  let runs = [];
+  let start = -1;
+  for (let k = 0; k <= len; k++) {
+    const on = k < len && ink[k] > 0;
+    if (on && start < 0) start = k;
+    if (!on && start >= 0) { if (k - start >= 3) runs.push([start, k]); start = -1; }
+  }
+  if (!runs.length) return { lines: [], size: 0 };
+  const widths = runs.map(([a, b]) => b - a).sort((a, b) => a - b);
+  const size = widths[Math.floor(widths.length / 2)];
+  runs = runs.filter(([a, b]) => b - a >= size * 0.45);
+  if (vertical) runs.reverse();
+  const lines = runs.map(([a, b]) => {
+    // 這一欄在另一個方向上有墨的範圍
+    let lo = Infinity;
+    let hi = -1;
+    for (let k = a; k < b; k++) {
+      for (let m = 0; m < (vertical ? r.h : r.w); m++) {
+        const v = vertical ? g[m * r.w + k] : g[k * r.w + m];
+        if (v < 128) { if (m < lo) lo = m; if (m > hi) hi = m; }
+      }
+    }
+    return vertical
+      ? { x: r.x + a, y: r.y + lo, w: b - a, h: hi - lo + 1 }
+      : { x: r.x + lo, y: r.y + a, w: hi - lo + 1, h: b - a };
+  });
+  return { lines, size };
+}
+
+/** 裁出一欄，四周補白（至少半個字寬，Tesseract 在文字周圍有留白時比較準），再縮放 */
+function cropColumn(source, b, scale) {
+  const pad = Math.max(8, Math.round(Math.min(b.w, b.h) * 0.5));
   const c = document.createElement('canvas');
-  c.width = Math.round((b.w + pad * 2) * scale);
-  c.height = Math.round((b.h + pad * 2) * scale);
+  c.width = Math.max(1, Math.round((b.w + pad * 2) * scale));
+  c.height = Math.max(1, Math.round((b.h + pad * 2) * scale));
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(frame, b.x, b.y, b.w, b.h, pad * scale, pad * scale, b.w * scale, b.h * scale);
+  ctx.drawImage(source, b.x, b.y, b.w, b.h, pad * scale, pad * scale, b.w * scale, b.h * scale);
   return c;
 }
 
 /**
- * 一個框一個框辨識：直排語言用「單一直排區塊」模式，橫排用「單一區塊」
- * @returns {Promise<{box, text: string, conf: number}[]>}
+ * 逐欄辨識一個框：讓 Tesseract 自己在框裡切欄時，最右邊或最左邊的欄常常整欄漏掉，
+ * 而且漏掉時信心分數反而比較高，所以由我們先切好欄，每欄單獨辨識再接起來。
+ * 每欄縮放到字約 24 px（實測 20～30 px 最準），信心不夠高再試稍大、稍小。
+ */
+async function recognizeByLines(canvas, rect, vertical) {
+  const { lines, size } = splitLines(canvas, rect, vertical);
+  if (!lines.length) return { text: '', conf: 0 };
+  const base = Math.min(3, Math.max(0.35, BOX_TARGET_CHAR / size));
+  const texts = [];
+  let weighted = 0;
+  let total = 0;
+  for (const line of lines) {
+    let best = null;
+    for (const k of BOX_SCALE_STEPS) {
+      const { data } = await worker.recognize(cropColumn(canvas, line, base * k), {}, { text: true });
+      const text = (data.text || '').replace(/\s+/g, vertical ? '' : ' ').trim();
+      if (!best || data.confidence > best.conf) best = { text, conf: data.confidence };
+      if (best.conf >= BOX_GOOD_ENOUGH) break;
+    }
+    if (!best.text) continue;
+    texts.push(best.text);
+    weighted += best.conf * best.text.length;
+    total += best.text.length;
+  }
+  return { text: texts.join('\n'), conf: total ? weighted / total : 0 };
+}
+
+/**
+ * 一個框一個框辨識（框內再逐欄）：直排語言用「單一直排區塊」模式，橫排用「單行」
+ * @returns {Promise<{box, text: string, conf: number, outlined: boolean}[]>}
  */
 export async function recognizeBoxes(frame, boxes) {
   if (!worker) throw new Error('辨識程式尚未載入');
   if (!boxes.length) return [];
-  await worker.setParameters({ tessedit_pageseg_mode: isVertical(workerLangs) ? PSM_VERT_BLOCK : PSM_PAGE });
+  const vertical = isVertical(workerLangs);
+  await worker.setParameters({ tessedit_pageseg_mode: vertical ? PSM_VERT_BLOCK : PSM_LINE });
   try {
     const results = [];
     for (const box of boxes) {
-      let best = null;
-      for (const scale of BOX_SCALES) {
-        const { data } = await worker.recognize(cropBox(frame, box, scale), {}, { text: true });
-        if (!best || data.confidence > best.conf) best = { box, text: data.text || '', conf: data.confidence };
-        if (best.conf >= BOX_GOOD_ENOUGH) break;
+      const src = boxSource(frame, box);
+      let best = await recognizeByLines(src.canvas, src.rect, vertical);
+      // 描邊字還原後效果不好時，用原圖再試一次
+      if (src.outlined && best.conf < 60) {
+        const alt = await recognizeByLines(frame, box, vertical);
+        if (alt.conf > best.conf) best = alt;
       }
-      results.push(best);
+      results.push({ box, outlined: src.outlined, ...best });
     }
     return results;
   } finally {

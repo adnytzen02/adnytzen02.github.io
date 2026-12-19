@@ -129,7 +129,8 @@ export async function drawImageFile(file, canvas, maxSide = 4096) {
   const scale = Math.min(1, maxSide / Math.max(w, h));
   canvas.width = Math.round(w * scale);
   canvas.height = Math.round(h * scale);
-  const ctx = canvas.getContext('2d');
+  // 之後會反覆讀取像素（偵測對話框、逐欄辨識），第一次取得 context 時就要標明
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingQuality = 'high';
